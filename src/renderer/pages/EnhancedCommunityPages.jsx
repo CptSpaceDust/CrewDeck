@@ -35,6 +35,7 @@ import { useLoader } from "../lib/hooks";
 import { supabase } from "../lib/supabase";
 import { formatMeetupLocal, localTimeZoneName } from "../lib/time";
 import { PulseBadge, useVisiblePulses } from "../components/AvailabilityPulse";
+import { supporterRecognition, supporterSinceLabel } from "../lib/supporterRecognition.mjs";
 
 const isOnline = (person) =>
   Boolean(
@@ -54,8 +55,7 @@ function profileBadges(profile) {
     }
   }
   badges = badges.map((badge) => String(badge).trim()).filter(Boolean);
-  if (profile?.support_active && !badges.includes("Supporter"))
-    badges.push("Supporter");
+  badges.push(...supporterRecognition(profile));
   return [...new Set(badges)];
 }
 
@@ -166,7 +166,15 @@ export function CrewProfilePage({ person, user, onBack, onNavigate }) {
     error,
     reload,
   } = useLoader(
-    () => (person?.id ? getProfile(person.id) : Promise.resolve(null)),
+    async () => {
+      if (!person?.id) return null;
+      const [base, identity] = await Promise.all([
+        getProfile(person.id),
+        supabase.rpc("get_profile_identity", { target_user: person.id }).maybeSingle(),
+      ]);
+      if (identity.error) throw identity.error;
+      return { ...base, ...(identity.data || {}) };
+    },
     [person?.id],
   );
   useEffect(() => {
@@ -227,13 +235,8 @@ export function CrewProfilePage({ person, user, onBack, onNavigate }) {
   const inCall =
     profile.in_call_until &&
     new Date(profile.in_call_until).getTime() > Date.now();
-  const socials = [
-    ["Discord", profile.discord],
-    ["VRChat", profile.vrchat],
-    ["Steam", profile.steam],
-    ["YouTube", profile.youtube],
-    ["Twitch", profile.twitch],
-  ].filter(([, value]) => value);
+  const socialValues = { discord: ["Discord", profile.discord], vrchat: ["VRChat", profile.vrchat], steam: ["Steam", profile.steam], youtube: ["YouTube", profile.youtube], twitch: ["Twitch", profile.twitch] };
+  const socials = (profile.social_link_order || Object.keys(socialValues)).map((key) => socialValues[key]).filter((item) => item?.[1]);
   return (
     <div className="page">
       <PageHeader
@@ -243,7 +246,7 @@ export function CrewProfilePage({ person, user, onBack, onNavigate }) {
         action={
           <button className="button secondary" onClick={onBack}>
             <ArrowLeft />
-            Back to directory
+            Back to friends
           </button>
         }
       />
@@ -265,7 +268,10 @@ export function CrewProfilePage({ person, user, onBack, onNavigate }) {
                 Status private
               </span>
             )}
-            <h2>{profile.username}</h2>
+            <h2>{profile.status_emoji || ""} {profile.secondary_display_name || profile.username}</h2>
+            {profile.secondary_display_name && <small>@{profile.username}</small>}
+            {profile.pronunciation && <small>Pronounced {profile.pronunciation}</small>}
+            {profile.pronouns && <small>{profile.pronouns}</small>}
             <span className="rank">{profile.rank || "Crew Member"}</span>
             {inCall && activityVisible && (
               <span className="crew-call-status">In a call</span>
@@ -294,6 +300,12 @@ export function CrewProfilePage({ person, user, onBack, onNavigate }) {
             <small>Joined</small>
             <strong>{profile.joined || "Unknown"}</strong>
           </div>
+          {supporterSinceLabel(profile) && (
+            <div>
+              <small>Supporter</small>
+              <strong>{supporterSinceLabel(profile)}</strong>
+            </div>
+          )}
           <div>
             <small>Status</small>
             <strong>

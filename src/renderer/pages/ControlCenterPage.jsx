@@ -1239,7 +1239,7 @@ export default function ControlCenterPage({ user, profile }) {
     >
       <PageHeader
         title="Control Center"
-        description="Control my shock devices over the internet! Be careful!!"
+        description="Manage paired devices and trusted access from one place."
       />
       <section className="panel control-owner-hub">
         <header>

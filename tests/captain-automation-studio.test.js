@@ -4,10 +4,10 @@ import test from "node:test";
 
 const read = (path) => readFileSync(new URL(`../src/renderer/${path}`, import.meta.url), "utf8");
 
-test("desktop Captain panel includes the full Automation Studio", () => {
-  const studio = read("components/CaptainAutomationStudio.jsx");
+test("desktop Captain panel retires Automation Studio and keeps the private crew directory", () => {
   const controls = read("components/CaptainControls.jsx");
-  assert.match(controls, /Captain Automation Studio/);
-  for (const feature of ["test mode","Exempt members","Exempt roles","Preview affected records","Duplicate","Version history","Undo reversible actions","Scan integrity"]) assert.match(studio, new RegExp(feature, "i"));
-  for (const action of ["Preserve evidence","Temporarily hide content","Add to review queue","Notify permitted staff","Issue a warning","Apply a restriction","Create a repair task"]) assert.match(studio, new RegExp(action));
+  assert.doesNotMatch(controls, /Captain Automation Studio|CaptainAutomationStudio/);
+  assert.match(controls, /title="Crew Directory"/);
+  assert.match(controls, /captain_update_crew_identity/);
+  assert.match(controls, /Open moderation/);
 });

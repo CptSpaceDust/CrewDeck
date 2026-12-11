@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const root = new URL("../src/renderer/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 
-test("sidebar matches the requested website community layout", () => {
+test("sidebar routes retired boards through the unified community layout", () => {
   const source = read("components/Sidebar.jsx");
   const groupedNavigation = source.slice(
     source.indexOf("const groups"),
@@ -13,12 +13,12 @@ test("sidebar matches the requested website community layout", () => {
   );
   const labels = [
     "Community",
+    "Communities",
     "Guidelines",
-    "Crew Directory",
+    "Friends",
     "Introductions",
-    "Collab Board",
-    "Ideas Board",
     "Birthdays",
+    "Help Board",
     "Connect",
     "Meetup Calendar",
     "My Plans",
@@ -47,6 +47,7 @@ test("sidebar matches the requested website community layout", () => {
       renderedNavigation.indexOf("Control Center"),
   );
   assert.match(source, /\["support", "Support Captain", Heart\]/);
+  assert.doesNotMatch(source, /Collab Board|Ideas Board/);
   assert.doesNotMatch(source, /\[\"messages\",\"Messages\"/);
   assert.doesNotMatch(source, /\[\"notifications\",\"Notifications\"/);
 });
@@ -109,13 +110,13 @@ test("desktop boards expose the complete shared workflow workbench", () => {
   ])
     assert.match(engine, new RegExp(operation));
   for (const feature of [
-    "Captain workflow editor",
     "Assigned members",
     "Board layout",
     "Convert to",
     "Find duplicates",
   ])
     assert.match(workspace, new RegExp(feature, "i"));
+  assert.doesNotMatch(workspace, /Captain workflow editor|Allowed transitions \(JSON\)/i);
   assert.match(communityPages, /kind="idea"/);
   assert.match(communityPages, /kind="collaboration"/);
   assert.match(toolPages, /kind="help"/);
@@ -153,12 +154,14 @@ test("the retired ideas guide is absent from community pages", () => {
   assert.doesNotMatch(ideas, /How the ideas board works/);
 });
 
-test("desktop login alerts and support errors mirror the website", () => {
+test("desktop account creation, login alerts, and support errors mirror the website", () => {
   const auth = read("components/AuthScreen.jsx");
   const data = read("lib/data.js");
   assert.match(auth, /send_login_alert:\s*true/);
   assert.match(auth, /Use your CptSpaceDust account/);
-  assert.doesNotMatch(auth, /Create account|signUp\(/);
+  assert.match(auth, /Create account/);
+  assert.match(auth, /signUp\(/);
+  assert.match(auth, /Continue with Google/);
   assert.match(
     auth,
     /Authorization:\s*`Bearer \$\{result\.data\.session\.access_token\}`/,

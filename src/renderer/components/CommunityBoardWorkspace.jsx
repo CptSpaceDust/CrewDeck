@@ -182,14 +182,6 @@ export function CommunityBoardWorkspace({ kind, user, profile, onChanged }) {
         </label>
       </div>
       {notice && <p className="form-message">{notice}</p>}
-      {isCaptain && (
-        <WorkflowEditor
-          workflow={workflow}
-          kind={kind}
-          userId={user.id}
-          mutate={mutate}
-        />
-      )}
       <div className={`board-workspace-posts layout-${preference.layout}`}>
         {visible.map((post) => (
           <BoardWorkspacePost
@@ -208,77 +200,6 @@ export function CommunityBoardWorkspace({ kind, user, profile, onChanged }) {
         )}
       </div>
     </section>
-  );
-}
-
-function WorkflowEditor({ workflow, kind, userId, mutate }) {
-  if (!workflow) return null;
-  async function save(event) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const statuses = String(form.get("statuses") || "")
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean);
-    const required_tags = String(form.get("required") || "")
-      .split(",")
-      .map((value) => value.trim().toLowerCase())
-      .filter(Boolean);
-    const optional_tags = String(form.get("optional") || "")
-      .split(",")
-      .map((value) => value.trim().toLowerCase())
-      .filter(Boolean);
-    await mutate(async () => {
-      let transitions;
-      try {
-        transitions = JSON.parse(form.get("transitions") || "{}");
-      } catch {
-        throw new Error("Transitions must be valid JSON.");
-      }
-      return communityBoards.updateWorkflow(kind, userId, {
-        statuses,
-        required_tags,
-        optional_tags,
-        transitions,
-      });
-    }, "Board workflow updated.");
-  }
-  return (
-    <details className="board-workflow-editor">
-      <summary>Captain workflow editor</summary>
-      <form onSubmit={save}>
-        <label>
-          Status columns
-          <input
-            name="statuses"
-            defaultValue={(workflow.statuses || []).join(", ")}
-          />
-        </label>
-        <label>
-          Required tags
-          <input
-            name="required"
-            defaultValue={(workflow.required_tags || []).join(", ")}
-          />
-        </label>
-        <label>
-          Optional tags
-          <input
-            name="optional"
-            defaultValue={(workflow.optional_tags || []).join(", ")}
-          />
-        </label>
-        <label>
-          Allowed transitions (JSON)
-          <textarea
-            name="transitions"
-            rows="6"
-            defaultValue={JSON.stringify(workflow.transitions || {}, null, 2)}
-          />
-        </label>
-        <button className="button secondary">Save workflow</button>
-      </form>
-    </details>
   );
 }
 

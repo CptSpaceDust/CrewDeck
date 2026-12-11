@@ -21,6 +21,8 @@ import {
 import { playNotificationSound } from "../lib/sounds";
 import { MyModerationAppeals } from "./ModerationAppeals";
 import { supabase } from "../lib/supabase";
+import AccountSecurityCenter from "./AccountSecurityCenter";
+import SupporterCustomization from "./SupporterCustomization";
 
 function AudioDevices({ preferences, preference }) {
   const [inputs, setInputs] = useState([]);
@@ -173,8 +175,10 @@ function AudioDevices({ preferences, preference }) {
         <div
           className="settings-mic-meter"
           aria-label={`Microphone level ${level}%`}
+          style={{ "--voice-threshold": `${preferences.voiceActivationThreshold ?? 35}%` }}
         >
           <i style={{ width: `${level}%` }} />
+          <span title="Voice activation threshold" />
         </div>
       </div>
       <label className="check-field">
@@ -187,6 +191,14 @@ function AudioDevices({ preferences, preference }) {
         />
         <span>Start calls with push to talk enabled</span>
       </label>
+      <label className="check-field">
+        <input type="checkbox" checked={preferences.autoMicrophoneFallback !== false} onChange={(event) => preference("autoMicrophoneFallback", event.target.checked)}/>
+        <span><strong>Use a backup microphone if mine disconnects</strong><small>CrewDeck switches to the first available input and tells you in the call.</small></span>
+      </label>
+      <Field label={`Voice activation sensitivity · ${preferences.voiceActivationThreshold ?? 35}%`}>
+        <input type="range" min="5" max="90" step="5" value={preferences.voiceActivationThreshold ?? 35} onChange={(event) => preference("voiceActivationThreshold", Number(event.target.value))}/>
+        <small>Use Test microphone above—the marker shows the level needed to activate.</small>
+      </Field>
       <Field label="Push to talk key">
         <select
           value={preferences.pushToTalkKey || "Space"}
@@ -198,6 +210,30 @@ function AudioDevices({ preferences, preference }) {
           <option value="CapsLock">Caps Lock</option>
         </select>
       </Field>
+      <div className="settings-grid two-column">
+        <Field label="Call arrival sound">
+          <select
+            value={preferences.callJoinSoundProfile || "standard"}
+            onChange={(event) => preference("callJoinSoundProfile", event.target.value)}
+          >
+            <option value="standard">Standard</option>
+            <option value="soft">Soft</option>
+            <option value="silent">Silent</option>
+          </select>
+        </Field>
+        <Field label="Call duration reminder">
+          <select
+            value={Number(preferences.callDurationReminderMinutes) || 0}
+            onChange={(event) => preference("callDurationReminderMinutes", Number(event.target.value))}
+          >
+            <option value="0">Off</option>
+            <option value="15">After 15 minutes</option>
+            <option value="30">After 30 minutes</option>
+            <option value="60">After 1 hour</option>
+            <option value="120">After 2 hours</option>
+          </select>
+        </Field>
+      </div>
       <div className="settings-audio-processing">
         <label className="check-field voice-check-setting">
           <input
@@ -294,12 +330,14 @@ export default function AppSettings({ user }) {
     currentVersion: "",
     message: "",
   });
+  const [installInfo, setInstallInfo] = useState(null);
   useEffect(() => {
     window.desktop.appLock.getState().then(setSettings);
     window.desktop.notifications.getStatus().then(setNotificationStatus);
     window.desktop.system
       .getStartup()
       .then((value) => setStartup(Boolean(value.enabled)));
+    window.desktop.system.getInstallInfo?.().then(setInstallInfo);
     setPreferences(getPreferences());
     if (user?.id) {
       supabase
@@ -598,6 +636,7 @@ export default function AppSettings({ user }) {
         title="Settings that matter"
         description="Personalize CrewDeck, choose how calls sound, and manage privacy and desktop behavior."
       />
+      <SupporterCustomization user={user} />
       <div className="settings-grid">
         <div className="settings-group-heading">
           <span>01</span>
@@ -914,6 +953,16 @@ export default function AppSettings({ user }) {
               }
             />
             <span>Reduce glass blur and visual effects</span>
+          </label>
+          <label className="check-field">
+            <input
+              type="checkbox"
+              checked={Boolean(preferences.lowBandwidthMode)}
+              onChange={(event) =>
+                preference("lowBandwidthMode", event.target.checked)
+              }
+            />
+            <span>Low-bandwidth mode · reduce decorative motion and nonessential effects</span>
           </label>
           <label className="check-field">
             <input
@@ -1253,6 +1302,34 @@ export default function AppSettings({ user }) {
               <span>{preferences.notificationVolume}%</span>
             </div>
           </Field>
+          <div className="form-grid">
+            <Field label="Notification sound">
+              <select
+                value={preferences.notificationSoundStyle || "standard"}
+                disabled={!preferences.notificationSound}
+                onChange={(event) =>
+                  preference("notificationSoundStyle", event.target.value)
+                }
+              >
+                <option value="standard">CrewDeck standard</option>
+                <option value="soft">Soft orbit</option>
+                <option value="signal">Bright signal</option>
+              </select>
+            </Field>
+            <Field label="In-app alert placement">
+              <select
+                value={preferences.notificationPlacement || "bottom-right"}
+                onChange={(event) =>
+                  preference("notificationPlacement", event.target.value)
+                }
+              >
+                <option value="bottom-right">Bottom right</option>
+                <option value="top-right">Top right</option>
+                <option value="top-left">Top left</option>
+                <option value="bottom-left">Bottom left</option>
+              </select>
+            </Field>
+          </div>
           <div className="button-row">
             <button
               className="button secondary"
@@ -1488,6 +1565,7 @@ export default function AppSettings({ user }) {
             </form>
           </div>
         </section>
+        {user && <AccountSecurityCenter user={user} />}
         <section className="panel settings-panel settings-panel-wide diagnostics-panel">
           <div className="section-icon">
             <RefreshCw />
@@ -1636,11 +1714,24 @@ export default function AppSettings({ user }) {
           <h2>App updates</h2>
           <p>
             The installed app checks for new releases automatically and
-            downloads them in the background.
+            downloads them in the background. CrewDeck will never restart to
+            install one until you choose Restart &amp; install.
           </p>
           <div className="update-version">
             Installed version <strong>{update.currentVersion || "—"}</strong>
           </div>
+          {installInfo && (
+            <div
+              className="install-details"
+              aria-label="CrewDeck installation details"
+            >
+              <span>
+                <strong>{installInfo.edition} edition</strong>
+                <small>{installInfo.executablePath}</small>
+              </span>
+              <p>{installInfo.uninstallHelp}</p>
+            </div>
+          )}
           {["downloading", "ready", "installing"].includes(update.status) && (
             <UpdateVisual update={update} />
           )}

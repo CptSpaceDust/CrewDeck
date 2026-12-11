@@ -28,6 +28,11 @@ import {
 import { supabase } from "../lib/supabase";
 import { confirmInApp, promptInApp } from "./InAppDialog";
 import { FormattedMessage } from "./MessageComposer";
+import {
+  confirmOfflineTranscription,
+  hasConfirmedOfflineTranscription,
+  transcribeVoiceMessage,
+} from "../lib/offlineTranscription";
 
 const EMOJIS = ["👍", "❤️", "😂", "🎉", "🚀"];
 const MORE_EMOJIS = [
@@ -73,9 +78,129 @@ const MORE_EMOJIS = [
   "☕",
 ];
 
+function VoiceMessagePlayer({ src, compact = false }) {
+  const audioRef = useRef(null);
+  const [speed, setSpeed] = useState(1);
+  return (
+    <div className={`voice-message-player${compact ? " compact" : ""}`}>
+      <audio ref={audioRef} src={src} controls preload="metadata" />
+      <label>
+        <span className="sr-only">Playback speed</span>
+        <select
+          value={speed}
+          aria-label="Voice message playback speed"
+          onChange={(event) => {
+            const value = Number(event.target.value);
+            setSpeed(value);
+            if (audioRef.current) {
+              audioRef.current.preservesPitch = true;
+              audioRef.current.playbackRate = value;
+            }
+          }}
+        >
+          {[0.75, 1, 1.25, 1.5, 2].map((value) => (
+            <option key={value} value={value}>
+              {value}×
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function OfflineVoiceTranscript({ attachmentId, onNotice }) {
+  const [state, setState] = useState("idle");
+  const [status, setStatus] = useState("");
+  const [progress, setProgress] = useState(0);
+  const [transcript, setTranscript] = useState("");
+
+  const start = async () => {
+    setState("working");
+    setStatus("Opening the voice message locally…");
+    setProgress(0);
+    try {
+      const freshUrl = await getMessageAttachmentUrl(attachmentId);
+      const text = await transcribeVoiceMessage(freshUrl, {
+        onStatus: setStatus,
+        onProgress: (update) => {
+          const next = Number(update?.progress);
+          if (Number.isFinite(next)) setProgress(Math.max(0, Math.min(100, next)));
+          if (update?.status === "progress") setStatus("Downloading the offline model…");
+          if (update?.status === "ready") setStatus("Offline model ready.");
+        },
+      });
+      setTranscript(text);
+      setState("done");
+    } catch (error) {
+      const message = error?.message || "The local transcript could not be created.";
+      setStatus(message);
+      setState("error");
+      onNotice?.(message);
+    }
+  };
+
+  if (state === "confirm") {
+    return (
+      <div className="message-offline-transcript consent">
+        <strong>Set up private transcription?</strong>
+        <p>
+          CrewDeck downloads and caches an offline speech model. The voice
+          message is processed on this device and is never sent to a
+          transcription service.
+        </p>
+        <div>
+          <button type="button" onClick={() => setState("idle")}>Cancel</button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              confirmOfflineTranscription();
+              start();
+            }}
+          >
+            Download model and transcribe
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (state === "done") {
+    return (
+      <div className="message-offline-transcript result">
+        <strong>Local transcript</strong>
+        <p>{transcript || "No speech was detected in this voice message."}</p>
+        <small>Generated on this device · not uploaded or saved</small>
+        <button type="button" onClick={start}>Transcribe again</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`message-offline-transcript ${state}`}>
+      <button
+        type="button"
+        disabled={state === "working"}
+        onClick={() => {
+          if (hasConfirmedOfflineTranscription()) start();
+          else setState("confirm");
+        }}
+      >
+        {state === "working" ? status || "Transcribing locally…" : state === "error" ? "Try local transcription again" : "Transcribe offline"}
+      </button>
+      {state === "working" && progress > 0 && progress < 100 && (
+        <progress max="100" value={progress} aria-label="Offline model download progress" />
+      )}
+      {state === "error" && <small>{status}</small>}
+    </div>
+  );
+}
+
 function MessageAttachment({ item, onNotice }) {
   const [url, setUrl] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [revealed, setRevealed] = useState(!item.is_spoiler);
   useEffect(() => {
     let current = true;
     getMessageAttachmentUrl(item.id)
@@ -89,22 +214,37 @@ function MessageAttachment({ item, onNotice }) {
     return <div className="message-media-loading">Loading attachment…</div>;
   if (item.mime_type?.startsWith("image/")) {
     return (
-      <div className="message-media-preview image">
+      <div
+        className={`message-media-preview image${revealed ? "" : " spoiler"}`}
+      >
         <img src={url} alt="Shared image" loading="lazy" />
+        {!revealed && (
+          <button type="button" onClick={() => setRevealed(true)}>
+            Reveal spoiler image
+          </button>
+        )}
       </div>
     );
   }
   if (item.mime_type?.startsWith("video/")) {
     return (
-      <div className="message-media-preview video">
-        <video src={url} controls preload="metadata" playsInline />
+      <div
+        className={`message-media-preview video${revealed ? "" : " spoiler"}`}
+      >
+        <video src={url} controls={revealed} preload="metadata" playsInline />
+        {!revealed && (
+          <button type="button" onClick={() => setRevealed(true)}>
+            Reveal spoiler video
+          </button>
+        )}
       </div>
     );
   }
   if (item.mime_type?.startsWith("audio/") || item.duration_seconds) {
     return (
       <div className="message-media-preview audio">
-        <audio src={url} controls preload="metadata" />
+        <VoiceMessagePlayer src={url} compact />
+        <OfflineVoiceTranscript attachmentId={item.id} onNotice={onNotice} />
       </div>
     );
   }
@@ -169,11 +309,21 @@ function AttachmentPreviewDialog({ preview, onClose }) {
       .then((result) => {
         if (!active) return;
         if (result.text !== undefined) {
-          setDocumentPreview({ loading: false, url: "", text: result.text, error: "" });
+          setDocumentPreview({
+            loading: false,
+            url: "",
+            text: result.text,
+            error: "",
+          });
           return;
         }
         localUrl = URL.createObjectURL(result.blob);
-        setDocumentPreview({ loading: false, url: localUrl, text: "", error: "" });
+        setDocumentPreview({
+          loading: false,
+          url: localUrl,
+          text: "",
+          error: "",
+        });
       })
       .catch((error) => {
         if (active)
@@ -229,7 +379,7 @@ function AttachmentPreviewDialog({ preview, onClose }) {
           ) : mimeType.startsWith("video/") ? (
             <video src={preview.url} controls playsInline />
           ) : mimeType.startsWith("audio/") ? (
-            <audio src={preview.url} controls />
+            <VoiceMessagePlayer src={preview.url} />
           ) : documentPreview.loading ? (
             <div className="attachment-preview-status">Loading document…</div>
           ) : documentPreview.error ? (
@@ -237,12 +387,11 @@ function AttachmentPreviewDialog({ preview, onClose }) {
               {documentPreview.error}
             </div>
           ) : documentPreview.text !== "" ? (
-            <pre className="attachment-text-preview">{documentPreview.text}</pre>
+            <pre className="attachment-text-preview">
+              {documentPreview.text}
+            </pre>
           ) : (
-            <iframe
-              src={documentPreview.url}
-              title="Shared document preview"
-            />
+            <iframe src={documentPreview.url} title="Shared document preview" />
           )}
         </div>
       </section>
@@ -250,8 +399,17 @@ function AttachmentPreviewDialog({ preview, onClose }) {
   );
 }
 
-function SharedMediaAttachment({ item, userId, onPreview, onDelete, onNotice }) {
+function SharedMediaAttachment({
+  item,
+  userId,
+  onPreview,
+  onDelete,
+  onNotice,
+  selected = false,
+  onSelection,
+}) {
   const [url, setUrl] = useState("");
+  const [revealed, setRevealed] = useState(!item.is_spoiler);
   useEffect(() => {
     let current = true;
     getMessageAttachmentUrl(item.id)
@@ -276,20 +434,56 @@ function SharedMediaAttachment({ item, userId, onPreview, onDelete, onNotice }) 
       <span>Remove</span>
     </button>
   );
+  const selectionControl = (
+    <label className="conversation-media-select">
+      <input
+        type="checkbox"
+        checked={selected}
+        onChange={(event) =>
+          onSelection?.({ item, url }, event.target.checked)
+        }
+      />
+      <span className="sr-only">Select {item.file_name || "attachment"}</span>
+    </label>
+  );
   if (mimeType.startsWith("image/")) {
     return (
-      <article className="conversation-media-card image">
+      <article
+        className={`conversation-media-card image${revealed ? "" : " spoiler"}`}
+      >
         <img src={url} alt="Shared image" loading="lazy" />
+        {!revealed && (
+          <button
+            type="button"
+            className="conversation-media-reveal"
+            onClick={() => setRevealed(true)}
+          >
+            Reveal spoiler
+          </button>
+        )}
         <span className="conversation-media-type">IMAGE</span>
+        {selectionControl}
         {removeButton}
       </article>
     );
   }
   if (mimeType.startsWith("video/")) {
     return (
-      <article className="conversation-media-card video">
-        <video src={url} controls preload="metadata" playsInline />
+      <article
+        className={`conversation-media-card video${revealed ? "" : " spoiler"}`}
+      >
+        <video src={url} controls={revealed} preload="metadata" playsInline />
+        {!revealed && (
+          <button
+            type="button"
+            className="conversation-media-reveal"
+            onClick={() => setRevealed(true)}
+          >
+            Reveal spoiler
+          </button>
+        )}
         <span className="conversation-media-type">VIDEO</span>
+        {selectionControl}
         {removeButton}
       </article>
     );
@@ -298,7 +492,8 @@ function SharedMediaAttachment({ item, userId, onPreview, onDelete, onNotice }) 
     return (
       <article className="conversation-media-card audio">
         <span className="conversation-media-type">VOICE MESSAGE</span>
-        <audio src={url} controls preload="metadata" />
+        <VoiceMessagePlayer src={url} />
+        {selectionControl}
         {removeButton}
       </article>
     );
@@ -314,6 +509,7 @@ function SharedMediaAttachment({ item, userId, onPreview, onDelete, onNotice }) 
         <span className="conversation-media-type">OPEN DOCUMENT</span>
         <small>{Math.max(1, Math.ceil(item.byte_size / 1024))} KB</small>
       </button>
+      {selectionControl}
       {removeButton}
     </article>
   );
@@ -731,28 +927,49 @@ export function ConversationDetails({
   const [media, setMedia] = useState([]);
   const [links, setLinks] = useState([]);
   const [preview, setPreview] = useState(null);
+  const [mediaFilter, setMediaFilter] = useState("all");
+  const [selectedMedia, setSelectedMedia] = useState([]);
+  const [personalSettings, setPersonalSettings] = useState({
+    folder: "inbox",
+    custom_label: "",
+    custom_icon: "",
+    personal_description: "",
+    read_receipts_enabled: true,
+    timestamp_style: "compact",
+  });
+  const [savedFolder, setSavedFolder] = useState("inbox");
   const [loading, setLoading] = useState(true);
   async function load() {
     try {
-      const [nextReminders, attachmentsResult, messagesResult] =
-        await Promise.all([
-          getMessageReminders(userId, kind, conversationId),
-          supabase
-            .from("message_attachments")
-            .select("*")
-            .eq("conversation_kind", kind)
-            .eq("conversation_id", conversationId)
-            .order("created_at", { ascending: false }),
-          supabase
-            .from(kind === "group" ? "group_messages" : "dm_messages")
-            .select("id,content,created_at")
-            .eq(
-              kind === "group" ? "group_id" : "conversation_id",
-              conversationId,
-            )
-            .order("created_at", { ascending: false })
-            .limit(250),
-        ]);
+      const [
+        nextReminders,
+        attachmentsResult,
+        messagesResult,
+        preferenceResult,
+      ] = await Promise.all([
+        getMessageReminders(userId, kind, conversationId),
+        supabase
+          .from("message_attachments")
+          .select("*")
+          .eq("conversation_kind", kind)
+          .eq("conversation_id", conversationId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from(kind === "group" ? "group_messages" : "dm_messages")
+          .select("id,content,created_at")
+          .eq(kind === "group" ? "group_id" : "conversation_id", conversationId)
+          .order("created_at", { ascending: false })
+          .limit(250),
+        supabase
+          .from("conversation_preferences")
+          .select(
+            "folder,custom_label,custom_icon,personal_description,read_receipts_enabled,timestamp_style",
+          )
+          .eq("user_id", userId)
+          .eq("conversation_kind", kind)
+          .eq("conversation_id", conversationId)
+          .maybeSingle(),
+      ]);
       setReminders(nextReminders || []);
       setMedia(attachmentsResult.data || []);
       const foundLinks = [];
@@ -768,6 +985,13 @@ export function ConversationDetails({
         }
       }
       setLinks(foundLinks.slice(0, 60));
+      if (preferenceResult.data) {
+        setPersonalSettings((current) => ({
+          ...current,
+          ...preferenceResult.data,
+        }));
+        setSavedFolder(preferenceResult.data.folder || "inbox");
+      }
     } catch (error) {
       onNotice?.(error.message);
     } finally {
@@ -805,6 +1029,43 @@ export function ConversationDetails({
     } catch (error) {
       onNotice?.(error.message || "The shared media could not be removed.");
     }
+  }
+  async function savePersonalSettings(event) {
+    event.preventDefault();
+    const changes = {
+      ...personalSettings,
+      custom_label: personalSettings.custom_label.trim() || null,
+      custom_icon: personalSettings.custom_icon.trim() || null,
+      personal_description:
+        personalSettings.personal_description.trim() || null,
+      folder: personalSettings.folder.trim() || "inbox",
+      recently_viewed_at: new Date().toISOString(),
+    };
+    if (
+      changes.folder !== savedFolder &&
+      !(await confirmInApp(
+        `Move this conversation from “${savedFolder}” to “${changes.folder}”?`,
+        {
+          title: "Move conversation?",
+          confirmLabel: "Move conversation",
+        },
+      ))
+    )
+      return;
+    const { error } = await supabase.from("conversation_preferences").upsert(
+      {
+        user_id: userId,
+        conversation_kind: kind,
+        conversation_id: conversationId,
+        ...changes,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,conversation_kind,conversation_id" },
+    );
+    onNotice?.(
+      error ? error.message : "Your conversation organization is saved.",
+    );
+    if (!error) setSavedFolder(changes.folder);
   }
   return (
     <>
@@ -855,6 +1116,113 @@ export function ConversationDetails({
             )}
           </section>
         )}
+        <form
+          className="conversation-personal-settings"
+          onSubmit={savePersonalSettings}
+        >
+          <header>
+            <Hash />
+            <span>
+              <strong>Your conversation organization</strong>
+              <small>Only you can see these labels and notes.</small>
+            </span>
+          </header>
+          <div className="conversation-personal-grid">
+            <label>
+              <span>Folder</span>
+              <input
+                value={personalSettings.folder}
+                maxLength="40"
+                list={`conversation-folders-${conversationId}`}
+                onChange={(event) =>
+                  setPersonalSettings((current) => ({
+                    ...current,
+                    folder: event.target.value,
+                  }))
+                }
+              />
+              <datalist id={`conversation-folders-${conversationId}`}>
+                <option value="inbox" />
+                <option value="friends" />
+                <option value="meetups" />
+                <option value="important" />
+                <option value="muted" />
+              </datalist>
+            </label>
+            <label>
+              <span>Private label</span>
+              <input
+                value={personalSettings.custom_label || ""}
+                maxLength="60"
+                placeholder="Game night crew"
+                onChange={(event) =>
+                  setPersonalSettings((current) => ({
+                    ...current,
+                    custom_label: event.target.value,
+                  }))
+                }
+              />
+            </label>
+            <label>
+              <span>Personal icon</span>
+              <input
+                value={personalSettings.custom_icon || ""}
+                maxLength="16"
+                placeholder="🎮"
+                onChange={(event) =>
+                  setPersonalSettings((current) => ({
+                    ...current,
+                    custom_icon: event.target.value,
+                  }))
+                }
+              />
+            </label>
+            <label>
+              <span>Timestamps</span>
+              <select
+                value={personalSettings.timestamp_style}
+                onChange={(event) =>
+                  setPersonalSettings((current) => ({
+                    ...current,
+                    timestamp_style: event.target.value,
+                  }))
+                }
+              >
+                <option value="compact">Compact</option>
+                <option value="local">Local time</option>
+                <option value="full">Full date and time</option>
+              </select>
+            </label>
+          </div>
+          <label>
+            <span>Private description</span>
+            <textarea
+              value={personalSettings.personal_description || ""}
+              maxLength="300"
+              rows="2"
+              onChange={(event) =>
+                setPersonalSettings((current) => ({
+                  ...current,
+                  personal_description: event.target.value,
+                }))
+              }
+            />
+          </label>
+          <label className="conversation-private-toggle">
+            <input
+              type="checkbox"
+              checked={personalSettings.read_receipts_enabled !== false}
+              onChange={(event) =>
+                setPersonalSettings((current) => ({
+                  ...current,
+                  read_receipts_enabled: event.target.checked,
+                }))
+              }
+            />
+            Share read receipts in this conversation
+          </label>
+          <button type="submit">Save organization</button>
+        </form>
         <section className="conversation-detail-section">
           <header>
             <Timer />
@@ -915,42 +1283,109 @@ export function ConversationDetails({
             </span>
           </header>
           <div className="conversation-media-gallery">
-            {media.map((item) => (
-              <SharedMediaAttachment
-                key={item.id}
-                item={item}
-                userId={userId}
-                onPreview={setPreview}
-                onDelete={deleteSharedMedia}
-                onNotice={onNotice}
-              />
-            ))}
-          {links.map((item) => (
-            <button
-              type="button"
-              key={`${item.messageId}-${item.url}`}
-              onClick={async () => {
-                if (
-                  suspiciousLink(item.url) &&
-                  !(await confirmInApp(
-                    `This link uses an unusual address:\n${item.url}`,
-                    {
-                      title: "Open suspicious link?",
-                      confirmLabel: "Open link",
-                    },
-                  ))
-                )
-                  return;
-                window.desktop?.openExternal
-                  ? window.desktop.openExternal(item.url)
-                  : window.open(item.url, "_blank", "noopener,noreferrer");
-              }}
-            >
-              <span className="conversation-media-type">LINK</span>
-              <strong>{new URL(item.url).hostname}</strong>
-              <small>{item.url}</small>
-            </button>
-          ))}
+            <div className="conversation-media-filters" role="tablist">
+              {["all", "image", "video", "audio", "document", "link"].map(
+                (value) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    key={value}
+                    aria-selected={mediaFilter === value}
+                    className={mediaFilter === value ? "active" : ""}
+                    onClick={() => setMediaFilter(value)}
+                  >
+                    {value[0].toUpperCase() + value.slice(1)}
+                  </button>
+                ),
+              )}
+              {selectedMedia.length > 0 && (
+                <button
+                  type="button"
+                  className="conversation-media-download"
+                  onClick={() => {
+                    selectedMedia.forEach(({ item, url }, index) => {
+                      window.setTimeout(() => {
+                        const anchor = document.createElement("a");
+                        anchor.href = url;
+                        anchor.download = item.file_name || `attachment-${index + 1}`;
+                        anchor.rel = "noopener";
+                        document.body.append(anchor);
+                        anchor.click();
+                        anchor.remove();
+                      }, index * 120);
+                    });
+                    onNotice?.(
+                      `Downloading ${selectedMedia.length} selected attachment${selectedMedia.length === 1 ? "" : "s"}.`,
+                    );
+                  }}
+                >
+                  Download selected ({selectedMedia.length})
+                </button>
+              )}
+            </div>
+            {media
+              .filter((item) => {
+                if (mediaFilter === "all") return true;
+                if (mediaFilter === "image")
+                  return item.mime_type?.startsWith("image/");
+                if (mediaFilter === "video")
+                  return item.mime_type?.startsWith("video/");
+                if (mediaFilter === "audio")
+                  return (
+                    item.mime_type?.startsWith("audio/") ||
+                    item.duration_seconds
+                  );
+                if (mediaFilter === "document")
+                  return !/^(image|video|audio)\//.test(item.mime_type || "");
+                return false;
+              })
+              .map((item) => (
+                <SharedMediaAttachment
+                  key={item.id}
+                  item={item}
+                  userId={userId}
+                  onPreview={setPreview}
+                  onDelete={deleteSharedMedia}
+                  onNotice={onNotice}
+                  selected={selectedMedia.some(
+                    (entry) => entry.item.id === item.id,
+                  )}
+                  onSelection={(entry, checked) =>
+                    setSelectedMedia((current) =>
+                      checked
+                        ? [...current.filter((value) => value.item.id !== item.id), entry]
+                        : current.filter((value) => value.item.id !== item.id),
+                    )
+                  }
+                />
+              ))}
+            {(mediaFilter === "all" || mediaFilter === "link") &&
+              links.map((item) => (
+                <button
+                  type="button"
+                  key={`${item.messageId}-${item.url}`}
+                  onClick={async () => {
+                    if (
+                      suspiciousLink(item.url) &&
+                      !(await confirmInApp(
+                        `This link uses an unusual address:\n${item.url}`,
+                        {
+                          title: "Open suspicious link?",
+                          confirmLabel: "Open link",
+                        },
+                      ))
+                    )
+                      return;
+                    window.desktop?.openExternal
+                      ? window.desktop.openExternal(item.url)
+                      : window.open(item.url, "_blank", "noopener,noreferrer");
+                  }}
+                >
+                  <span className="conversation-media-type">LINK</span>
+                  <strong>{new URL(item.url).hostname}</strong>
+                  <small>{item.url}</small>
+                </button>
+              ))}
             {!media.length && !links.length && (
               <p className="micro-copy">Nothing has been shared here yet.</p>
             )}
@@ -976,6 +1411,10 @@ export function ConversationNotificationControl({
   expanded = false,
 }) {
   const level = preference?.notification_level || "all";
+  const mutedUntil = preference?.muted_until
+    ? new Date(preference.muted_until)
+    : null;
+  const muteActive = mutedUntil && mutedUntil > new Date();
   async function save(changes) {
     await saveConversationPreference(userId, kind, conversationId, changes);
     onChanged();
@@ -1027,6 +1466,55 @@ export function ConversationNotificationControl({
           </label>
         ))}
       </fieldset>
+      <section className="conversation-temporary-mute">
+        <div>
+          <strong>Temporary mute</strong>
+          <small>
+            {muteActive
+              ? `Quiet until ${mutedUntil.toLocaleString()}`
+              : "Pause optional alerts for an exact amount of time."}
+          </small>
+        </div>
+        <select
+          aria-label="Temporary mute duration"
+          value=""
+          onChange={(event) => {
+            const minutes = Number(event.target.value || 0);
+            if (!minutes) return;
+            save({
+              muted_until: new Date(Date.now() + minutes * 60000).toISOString(),
+            });
+          }}
+        >
+          <option value="">Choose duration</option>
+          <option value="15">15 minutes</option>
+          <option value="60">1 hour</option>
+          <option value="480">8 hours</option>
+          <option value="1440">24 hours</option>
+          <option value="10080">7 days</option>
+        </select>
+        {muteActive && (
+          <button type="button" onClick={() => save({ muted_until: null })}>
+            End mute now
+          </button>
+        )}
+      </section>
+      <label className="conversation-first-mention">
+        <input
+          type="checkbox"
+          checked={Boolean(preference?.first_mention_only)}
+          onChange={(event) =>
+            save({ first_mention_only: event.target.checked })
+          }
+        />
+        <span>
+          <strong>First mention only</strong>
+          <small>
+            During a burst of repeated mentions, alert once and keep the rest
+            in the conversation.
+          </small>
+        </span>
+      </label>
     </div>
   );
 }

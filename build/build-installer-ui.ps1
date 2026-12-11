@@ -27,7 +27,7 @@ function New-SpaceGlassBitmap([string]$Path, [int]$Width, [int]$Height, [bool]$H
   $white = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(235,248,255))
   $blue = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(113,201,255))
   $graphics.DrawString('CREWDECK', $font, $white, 14, $(if ($Header) { 8 } else { 34 }))
-  $graphics.DrawString('SPACE GLASS INSTALLER', $subFont, $blue, 15, $(if ($Header) { 31 } else { 67 }))
+  $graphics.DrawString('WINDOWS SETUP', $subFont, $blue, 15, $(if ($Header) { 31 } else { 67 }))
   $bitmap.Save($Path, [System.Drawing.Imaging.ImageFormat]::Bmp)
   $font.Dispose(); $subFont.Dispose(); $white.Dispose(); $blue.Dispose(); $line.Dispose(); $glow.Dispose(); $brush.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
 }

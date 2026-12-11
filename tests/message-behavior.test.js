@@ -96,6 +96,7 @@ test("website message formatting preserves whitespace and safely escapes HTML", 
       id.includes("messageBehavior") ||
       id.includes("crewFeatures") ||
       id.includes("preferences") ||
+      id.includes("InAppDialog") ||
       id === "lucide-react"
         ? {}
         : require(id),

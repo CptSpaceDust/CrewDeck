@@ -1,6 +1,6 @@
 {
   "name": "crewdeck-desktop",
-  "version": "2.0.17",
+  "version": "3.0.0",
   "private": true,
   "author": "CptSpaceDust",
   "description": "The private desktop home for the CrewDeck community.",
@@ -25,6 +25,7 @@
     "react-dom": "19.1.1"
   },
   "devDependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@vitejs/plugin-react": "4.3.4",
     "concurrently": "9.2.5",
     "electron": "44.9.3",
@@ -45,7 +46,7 @@
       "package.json"
     ],
     "win": {
-      "icon": "assets/icon.png",
+      "icon": "assets/crewdeck-icon-v3.png",
       "target": [
         "nsis"
       ]

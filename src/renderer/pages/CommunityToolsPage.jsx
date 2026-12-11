@@ -406,6 +406,7 @@ export function CommunityCalendarPage({ user }) {
         supabase
           .from("community_announcements")
           .select("id,title,body,publish_at,expires_at")
+          .is("cancelled_at", null)
           .lte("publish_at", new Date().toISOString()),
       ]);
     setData({

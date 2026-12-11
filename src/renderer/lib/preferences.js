@@ -8,6 +8,7 @@ export const defaultPreferences = Object.freeze({
   glassIntensity: "balanced",
   accent: "default",
   reducedEffects: false,
+  lowBandwidthMode: false,
   compactLayout: false,
   reduceMotion: false,
   motionIntensity: 100,
@@ -32,6 +33,8 @@ export const defaultPreferences = Object.freeze({
   privateNotificationPreviews: false,
   notificationSound: true,
   notificationVolume: 82,
+  notificationSoundStyle: "standard",
+  notificationPlacement: "bottom-right",
   hideNotificationContentWhenLocked: false,
   quietHours: false,
   quietStart: "22:00",
@@ -41,12 +44,17 @@ export const defaultPreferences = Object.freeze({
   inactivityLockMinutes: 0,
   audioInputDeviceId: "",
   audioOutputDeviceId: "",
+  videoInputDeviceId: "",
+  autoMicrophoneFallback: true,
+  voiceActivationThreshold: 35,
   pushToTalkDefault: false,
   pushToTalkKey: "Space",
   noiseSuppression: true,
   echoCancellation: true,
   autoGainControl: true,
   voiceCheckBeforeJoining: true,
+  callJoinSoundProfile: "standard",
+  callDurationReminderMinutes: 0,
   mutedConversations: {},
   startupPage: "introductions",
   backgroundMessages: true,
@@ -59,6 +67,7 @@ export function applyPreferences(settings = getPreferences()) {
   root.dataset.glass = settings.glassIntensity || "balanced";
   root.dataset.accent = settings.accent || "default";
   root.dataset.effects = settings.reducedEffects ? "reduced" : "full";
+  root.dataset.bandwidth = settings.lowBandwidthMode ? "low" : "standard";
   root.dataset.density = settings.compactLayout ? "compact" : "comfortable";
   root.dataset.motion = settings.reduceMotion ? "reduced" : "full";
   root.dataset.readingWidth = settings.readingWidth || "wide";
@@ -70,6 +79,8 @@ export function applyPreferences(settings = getPreferences()) {
   root.dataset.controls = settings.largeControls ? "large" : "standard";
   root.dataset.transparency = settings.reducedTransparency ? "reduced" : "glass";
   root.dataset.colorIndicators = settings.colorblindIndicators ? "labeled" : "color";
+  root.dataset.notificationPlacement =
+    settings.notificationPlacement || "bottom-right";
   root.style.setProperty(
     "--interface-scale",
     String((Number(settings.interfaceScale) || 100) / 100),

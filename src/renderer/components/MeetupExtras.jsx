@@ -6,7 +6,7 @@ import {
   meetupCalendarUrl,
   saveMeetupParticipantSetting,
 } from "../lib/crewFeatures";
-import { meetupInstant } from "../lib/time";
+import { localTimeZoneName, meetupInstant } from "../lib/time";
 import { supabase } from "../lib/supabase";
 
 export function MeetupCountdown({ meetups, userId, profiles = [] }) {
@@ -90,6 +90,36 @@ export function MeetupTools({
     unable: "Can’t attend",
   };
   const [busy, setBusy] = useState(false);
+  const [customReminder, setCustomReminder] = useState(
+    mine?.reminder_minutes || 60,
+  );
+  useEffect(() => {
+    setCustomReminder(mine?.reminder_minutes || 60);
+  }, [mine?.reminder_minutes]);
+  const [reschedule, setReschedule] = useState(null);
+  const [rescheduleResponses, setRescheduleResponses] = useState([]);
+  const [rescheduleMessage, setRescheduleMessage] = useState("");
+  const loadReschedule = useCallback(async () => {
+    const proposalResult = await supabase
+      .from("meetup_reschedule_proposals")
+      .select("*")
+      .eq("meetup_id", meetup.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (proposalResult.error) return;
+    setReschedule(proposalResult.data || null);
+    if (!proposalResult.data) return setRescheduleResponses([]);
+    const responseResult = await supabase
+      .from("meetup_reschedule_responses")
+      .select("user_id,response,responded_at")
+      .eq("proposal_id", proposalResult.data.id);
+    if (!responseResult.error)
+      setRescheduleResponses(responseResult.data || []);
+  }, [meetup.id]);
+  useEffect(() => {
+    loadReschedule();
+  }, [loadReschedule]);
   const save = async (changes) => {
     setBusy(true);
     try {
@@ -103,21 +133,74 @@ export function MeetupTools({
       setBusy(false);
     }
   };
+  async function proposeReschedule(event) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    setBusy(true);
+    setRescheduleMessage("");
+    try {
+      const { error } = await supabase.rpc("propose_meetup_reschedule", {
+        meetup_key: meetup.id,
+        new_date: values.get("date"),
+        new_time: values.get("time"),
+        new_time_zone: localTimeZoneName(),
+        proposal_reason: String(values.get("reason") || "").trim() || null,
+      });
+      if (error) throw error;
+      setRescheduleMessage("New time proposed. The meetup changes after everyone accepts.");
+      event.currentTarget.reset();
+      await loadReschedule();
+    } catch (error) {
+      setRescheduleMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function respondReschedule(response) {
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc("respond_to_meetup_reschedule", {
+        proposal_key: reschedule.id,
+        new_response: response,
+      });
+      if (error) throw error;
+      setRescheduleMessage(
+        response === "accepted"
+          ? "You accepted the proposed time."
+          : "You declined the proposed time; the meetup stays unchanged.",
+      );
+      await loadReschedule();
+      if (response === "accepted") await onChanged?.();
+    } catch (error) {
+      setRescheduleMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="meetup-extra-tools">
-      <label>
-        Reminder
-        <select
-          disabled={busy}
-          value={mine?.reminder_minutes || 60}
-          onChange={(event) =>
-            save({ reminder_minutes: Number(event.target.value) })
-          }
-        >
-          <option value="15">15 minutes before</option>
-          <option value="60">1 hour before</option>
-          <option value="1440">1 day before</option>
-        </select>
+      <label className="meetup-custom-reminder">
+        Reminder minutes before
+        <span>
+          <input
+            type="number"
+            min="5"
+            max="10080"
+            step="5"
+            disabled={busy}
+            value={customReminder}
+            onChange={(event) => setCustomReminder(event.target.value)}
+          />
+          <button
+            type="button"
+            className="button ghost"
+            disabled={busy || Number(customReminder) < 5 || Number(customReminder) > 10080}
+            onClick={() => save({ reminder_minutes: Number(customReminder) })}
+          >
+            Save
+          </button>
+        </span>
+        <small>5 minutes to 7 days before</small>
       </label>
       <label>
         Check in
@@ -168,6 +251,35 @@ export function MeetupTools({
             <Download /> .ics file
           </button>
         </div>
+      </details>
+      <details className="meetup-reschedule">
+        <summary>Propose a different time</summary>
+        {reschedule?.status === "pending" ? (
+          <div className="meetup-reschedule-proposal">
+            <strong>
+              {new Date(`${reschedule.proposed_date}T${String(reschedule.proposed_time).slice(0, 5)}:00`).toLocaleString()}
+            </strong>
+            {reschedule.reason && <p>{reschedule.reason}</p>}
+            <small>{rescheduleResponses.length} participant response(s)</small>
+            {!rescheduleResponses.some((item) => item.user_id === userId) && (
+              <span className="button-row">
+                <button type="button" className="button primary" disabled={busy} onClick={() => respondReschedule("accepted")}>Accept new time</button>
+                <button type="button" className="button danger" disabled={busy} onClick={() => respondReschedule("declined")}>Keep current time</button>
+              </span>
+            )}
+          </div>
+        ) : (
+          <form onSubmit={proposeReschedule}>
+            <label>Date<input name="date" type="date" min={new Date().toISOString().slice(0, 10)} required /></label>
+            <label>Time<input name="time" type="time" required /></label>
+            <label>Reason · Optional<input name="reason" maxLength="300" /></label>
+            <button className="button secondary" disabled={busy}>Send proposal</button>
+          </form>
+        )}
+        {reschedule && reschedule.status !== "pending" && (
+          <small>Last proposal: {reschedule.status}.</small>
+        )}
+        {rescheduleMessage && <p className="micro-copy">{rescheduleMessage}</p>}
       </details>
     </div>
   );

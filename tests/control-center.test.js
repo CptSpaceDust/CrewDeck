@@ -51,7 +51,7 @@ test("Control Center includes provider controls, vertical rails, and owner tools
   assert.match(page, /sendCommand\(device, "stop", 0, 0, true\)/);
   assert.match(
     page,
-    /Control my shock devices over the internet! Be careful!!/,
+    /Manage paired devices and trusted access from one place\./,
   );
   assert.doesNotMatch(page, /nextDevices\.length\} connected device/);
   assert.doesNotMatch(page, /Authorized systems|Secure control link/);
@@ -60,7 +60,10 @@ test("Control Center includes provider controls, vertical rails, and owner tools
   assert.match(css, /\.control-vertical-rails/);
   assert.match(css, /container-name:\s*control-device/);
   assert.match(css, /@container control-device \(max-width: 880px\)/);
-  assert.match(css, /grid-template-columns:\s*minmax\(190px, 1fr\)[\s\S]*minmax\(190px, 1fr\)/);
+  assert.match(
+    css,
+    /grid-template-columns:\s*minmax\(190px, 1fr\)[\s\S]*minmax\(190px, 1fr\)/,
+  );
   assert.match(css, /control-emergency-flash/);
   assert.match(css, /user-select: none/);
   for (const safetyFeature of [

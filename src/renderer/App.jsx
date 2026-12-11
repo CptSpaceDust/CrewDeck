@@ -15,8 +15,14 @@ import Sidebar from "./components/Sidebar";
 import AppSettings from "./components/AppSettings";
 import { MayuLoader } from "./components/MayuLoader";
 import StartupScreen from "./components/StartupScreen";
+import MaintenanceGate from "./components/MaintenanceGate";
+import DeviceApprovalGate from "./components/DeviceApprovalGate";
 import PageErrorBoundary from "./components/PageErrorBoundary";
-import { getActiveRestrictions, getProfile, updatePresence } from "./lib/data";
+import {
+  ensureProfile,
+  getActiveRestrictions,
+  updatePresence,
+} from "./lib/data";
 import { supabase } from "./lib/supabase";
 import {
   playNotificationSound,
@@ -24,15 +30,12 @@ import {
   stopRingtone,
 } from "./lib/sounds";
 import {
-  CollabsPage,
-  IdeasPage,
   IntroductionsPage,
   ProfilePage,
   SupportPage,
 } from "./pages/CommunityPagesV2";
 import {
   BirthdaysPage,
-  CrewPage,
   CrewProfilePage,
   GuidelinesPage,
 } from "./pages/EnhancedCommunityPages";
@@ -47,7 +50,6 @@ import CaptainPage from "./pages/CaptainPage";
 import ControlCenterPage from "./pages/ControlCenterPage";
 import FriendsPage from "./pages/FriendsPage";
 import {
-  BugReportsPage,
   CommunityCalendarPage,
   HelpRequestsPage,
 } from "./pages/CommunityToolsPage";
@@ -57,6 +59,7 @@ import CommandPalette from "./components/CommandPalette";
 import PersonalizedOnboarding from "./components/PersonalizedOnboarding";
 import { AvailabilityPulseEditor } from "./components/AvailabilityPulse";
 import SupportRequestsPage from "./pages/SupportRequestsPage";
+import CommunitiesHubPage from "./pages/CommunitiesHubPage";
 import {
   ConnectivityBanner,
   CommunityStatus,
@@ -72,6 +75,7 @@ import {
   markConversationUnread,
   totalMessageUnread,
 } from "./lib/preferences";
+import { loadSupporterPreferences } from "./lib/supporterPreferences";
 
 function parseNavigation(value) {
   const raw = String(value || "");
@@ -88,11 +92,12 @@ function parseNavigation(value) {
     .toLowerCase();
   const map = {
     communityintroductions: "introductions",
-    ideas: "ideas",
-    collab: "collabs",
+    ideas: "communities",
+    collab: "communities",
     crew: "crew",
     memberbirthdays: "birthdays",
     communityguidelines: "guidelines",
+    communities: "communities",
     meetupcalendar: "meetups",
     mymeetups: "my-meetups",
     support: "support",
@@ -122,7 +127,7 @@ function parseNavigation(value) {
 async function consumeDeepLink(link, setRecovery) {
   try {
     const url = new URL(link);
-    if (url.hostname !== "reset-password") return;
+    if (!["reset-password", "auth-callback"].includes(url.hostname)) return;
     const params = new URLSearchParams(url.hash.replace(/^#/, ""));
     const access_token = params.get("access_token"),
       refresh_token = params.get("refresh_token");
@@ -133,7 +138,7 @@ async function consumeDeepLink(link, setRecovery) {
       });
       if (error) throw error;
     }
-    setRecovery(true);
+    if (url.hostname === "reset-password") setRecovery(true);
   } catch {}
 }
 
@@ -171,6 +176,9 @@ export default function App() {
     window.addEventListener("message-reads", refresh);
     return () => window.removeEventListener("message-reads", refresh);
   }, []);
+  useEffect(() => {
+    window.desktop.badges?.setUnread(unread + messageUnread);
+  }, [unread, messageUnread]);
   useEffect(() => {
     let active = true;
     const timeout = window.setTimeout(() => {
@@ -231,8 +239,19 @@ export default function App() {
       setProfile(null);
       return;
     }
-    getProfile(session.user.id)
-      .then(setProfile)
+    ensureProfile(session.user)
+      .then((nextProfile) => {
+        setProfile(nextProfile);
+        if (nextProfile?.needs_profile_review) {
+          setPage("profile");
+          setToast({
+            title: "Review your new profile",
+            message:
+              "CrewDeck imported the name and avatar available from your sign-in provider. You can change them before continuing.",
+            tone: "info",
+          });
+        }
+      })
       .catch(() =>
         setProfile({
           id: session.user.id,
@@ -243,6 +262,10 @@ export default function App() {
           rank: "Crew",
         }),
       );
+  }, [session?.user?.id]);
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    loadSupporterPreferences(session.user.id).catch(() => {});
   }, [session?.user?.id]);
   useEffect(() => {
     if (!session?.user) return;
@@ -297,6 +320,41 @@ export default function App() {
     [],
   );
   useEffect(() => window.desktop.onNavigate((value) => navigate(value)), []);
+  useEffect(() => {
+    const applyPowerState = ({ onBattery } = {}) => {
+      document.documentElement.dataset.power = onBattery ? "battery" : "ac";
+    };
+    window.desktop.system?.getPowerState?.().then(applyPowerState);
+    return window.desktop.system?.onPowerState?.(applyPowerState);
+  }, []);
+  useEffect(() => {
+    if (!session?.user?.id) return undefined;
+    return window.desktop.onTrayPresence(async ({ message, expiresAt }) => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .update({
+          status_message: message,
+          status_expires_at: expiresAt,
+        })
+        .eq("id", session.user.id)
+        .select("*")
+        .single();
+      if (error) {
+        setToast({
+          title: "Status could not update",
+          message: error.message,
+          tone: "error",
+        });
+        return;
+      }
+      setProfile(data);
+      setToast({
+        title: message ? "Status updated" : "Status cleared",
+        message: message || "Your manual CrewDeck status was removed.",
+        tone: "info",
+      });
+    });
+  }, [session?.user?.id]);
   useEffect(() => {
     window.desktop.installer?.getPreferences().then((preferences) => {
       if (!preferences || preferences.applied) return;
@@ -607,12 +665,20 @@ export default function App() {
         return <CaptainPage {...props} />;
       case "control-center":
         return <ControlCenterPage {...props} />;
+      case "communities":
+        return <CommunitiesHubPage {...props} />;
       case "ideas":
-        return <IdeasPage {...props} />;
       case "collabs":
-        return <CollabsPage {...props} />;
+      case "bug-reports":
+        return <CommunitiesHubPage {...props} />;
       case "crew":
-        return <CrewPage onViewProfile={viewPerson} />;
+        return (
+          <FriendsPage
+            {...props}
+            onNavigate={navigate}
+            onViewProfile={viewPerson}
+          />
+        );
       case "friends":
         return (
           <FriendsPage
@@ -623,8 +689,6 @@ export default function App() {
         );
       case "help-requests":
         return <HelpRequestsPage {...props} />;
-      case "bug-reports":
-        return <BugReportsPage {...props} />;
       case "community-calendar":
         return <CommunityCalendarPage {...props} />;
       case "crew-profile":
@@ -632,7 +696,7 @@ export default function App() {
           <CrewProfilePage
             person={viewedPerson}
             user={session.user}
-            onBack={() => setPage("crew")}
+            onBack={() => setPage("friends")}
             onNavigate={navigate}
           />
         );
@@ -710,121 +774,125 @@ export default function App() {
       </div>
     );
   return (
-    <div className="app-shell">
-      <UpdateOverlay />
-      <InAppDialogHost />
-      <WhatsNew />
-      <PersonalizedOnboarding user={session.user} />
-      <InactivityLock enabled={lock.enabled} />
-      <Sidebar
-        page={page}
-        setPage={selectPage}
-        profile={profile}
-        onLogout={logout}
-        unread={unread}
-      />
-      <main className="main-shell">
-        <ConnectivityBanner />
-        <header className="topbar">
-          <div className="desktop-drag-region" />
-          <CommunityStatus />
-          <div className="topbar-actions">
-            <CommandPalette onNavigate={navigate} user={session.user} />
-            <button
-              className={page === "messages" ? "active" : ""}
-              title="Messages"
-              aria-label="Messages"
-              onClick={() => selectPage("messages")}
+    <MaintenanceGate>
+      <DeviceApprovalGate user={session.user}>
+        <div className="app-shell">
+          <UpdateOverlay />
+          <InAppDialogHost />
+          <WhatsNew />
+          <PersonalizedOnboarding user={session.user} />
+          <InactivityLock enabled={lock.enabled} />
+          <Sidebar
+            page={page}
+            setPage={selectPage}
+            profile={profile}
+            onLogout={logout}
+            unread={unread}
+          />
+          <main className="main-shell">
+            <ConnectivityBanner />
+            <header className="topbar">
+              <div className="desktop-drag-region" />
+              <CommunityStatus />
+              <div className="topbar-actions">
+                <CommandPalette onNavigate={navigate} user={session.user} />
+                <button
+                  className={page === "messages" ? "active" : ""}
+                  title="Messages"
+                  aria-label="Messages"
+                  onClick={() => selectPage("messages")}
+                >
+                  <MessageCircle />
+                  {messageUnread > 0 && (
+                    <b>{messageUnread > 99 ? "99+" : messageUnread}</b>
+                  )}
+                </button>
+                <button
+                  className={page === "notifications" ? "active" : ""}
+                  title="Notifications"
+                  aria-label="Notifications"
+                  onClick={() => selectPage("notifications")}
+                >
+                  <Bell />
+                  {unread > 0 && <b>{unread}</b>}
+                </button>
+              </div>
+            </header>
+            <div className="content-shell">
+              <PageErrorBoundary page={page}>{content}</PageErrorBoundary>
+            </div>
+          </main>
+          {toast && !incomingCall && (
+            <aside
+              className={`desktop-notification-toast ${toast.tone || "info"}`}
+              role="status"
+              aria-live="polite"
             >
-              <MessageCircle />
-              {messageUnread > 0 && (
-                <b>{messageUnread > 99 ? "99+" : messageUnread}</b>
-              )}
-            </button>
-            <button
-              className={page === "notifications" ? "active" : ""}
-              title="Notifications"
-              aria-label="Notifications"
-              onClick={() => selectPage("notifications")}
+              <span className="desktop-toast-icon">
+                {toast.tone === "error" ? <Bell /> : <CheckCircle2 />}
+              </span>
+              <button
+                type="button"
+                className="desktop-toast-content"
+                onClick={() => {
+                  if (toast.link) navigate(toast.link);
+                  setToast(null);
+                }}
+              >
+                <strong>{toast.title || "Community update"}</strong>
+                <small>{toast.message || "You have a new notification."}</small>
+              </button>
+              <button
+                type="button"
+                className="desktop-toast-close"
+                aria-label="Dismiss notification"
+                onClick={() => setToast(null)}
+              >
+                <X />
+              </button>
+            </aside>
+          )}
+          {incomingCall && (
+            <section
+              className="incoming-call-card"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Incoming voice call"
             >
-              <Bell />
-              {unread > 0 && <b>{unread}</b>}
-            </button>
-          </div>
-        </header>
-        <div className="content-shell">
-          <PageErrorBoundary page={page}>{content}</PageErrorBoundary>
+              <span className="incoming-call-pulse">
+                <Phone />
+              </span>
+              <div>
+                <small>Incoming voice call</small>
+                <strong>
+                  {incomingCall.message || "A crew member wants to call you!"}
+                </strong>
+              </div>
+              <div className="incoming-call-actions">
+                <button
+                  type="button"
+                  className="decline"
+                  onClick={() => closeIncomingCall(false)}
+                  title="Dismiss call"
+                >
+                  <PhoneOff />
+                </button>
+                <button type="button" onClick={() => closeIncomingCall(true)}>
+                  <Phone /> Answer
+                </button>
+              </div>
+            </section>
+          )}
+          {activeCall && (
+            <VoiceCall
+              conversation={activeCall.conversation}
+              user={session.user}
+              requestedCallId={activeCall.requestedCallId}
+              onClose={() => setActiveCall(null)}
+            />
+          )}
         </div>
-      </main>
-      {toast && !incomingCall && (
-        <aside
-          className={`desktop-notification-toast ${toast.tone || "info"}`}
-          role="status"
-          aria-live="polite"
-        >
-          <span className="desktop-toast-icon">
-            {toast.tone === "error" ? <Bell /> : <CheckCircle2 />}
-          </span>
-          <button
-            type="button"
-            className="desktop-toast-content"
-            onClick={() => {
-              if (toast.link) navigate(toast.link);
-              setToast(null);
-            }}
-          >
-            <strong>{toast.title || "Community update"}</strong>
-            <small>{toast.message || "You have a new notification."}</small>
-          </button>
-          <button
-            type="button"
-            className="desktop-toast-close"
-            aria-label="Dismiss notification"
-            onClick={() => setToast(null)}
-          >
-            <X />
-          </button>
-        </aside>
-      )}
-      {incomingCall && (
-        <section
-          className="incoming-call-card"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Incoming voice call"
-        >
-          <span className="incoming-call-pulse">
-            <Phone />
-          </span>
-          <div>
-            <small>Incoming voice call</small>
-            <strong>
-              {incomingCall.message || "A crew member wants to call you!"}
-            </strong>
-          </div>
-          <div className="incoming-call-actions">
-            <button
-              type="button"
-              className="decline"
-              onClick={() => closeIncomingCall(false)}
-              title="Dismiss call"
-            >
-              <PhoneOff />
-            </button>
-            <button type="button" onClick={() => closeIncomingCall(true)}>
-              <Phone /> Answer
-            </button>
-          </div>
-        </section>
-      )}
-      {activeCall && (
-        <VoiceCall
-          conversation={activeCall.conversation}
-          user={session.user}
-          requestedCallId={activeCall.requestedCallId}
-          onClose={() => setActiveCall(null)}
-        />
-      )}
-    </div>
+      </DeviceApprovalGate>
+    </MaintenanceGate>
   );
 }

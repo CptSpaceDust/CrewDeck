@@ -17,6 +17,7 @@ function audioElement(url, volume, loop = false) {
 
 export async function playNotificationSound(options = {}) {
   const settings = getPreferences();
+  if (document.documentElement.dataset.supporterMute === "true") return Promise.resolve();
   if (!options.force && (!settings.notificationSound || isQuietTime(settings)))
     return Promise.resolve();
   notificationAudio ||= audioElement(notificationUrl, 0.82);
@@ -24,6 +25,10 @@ export async function playNotificationSound(options = {}) {
     0,
     Math.min(1, Number(settings.notificationVolume) / 100),
   );
+  const soundStyle = settings.notificationSoundStyle || "standard";
+  notificationAudio.playbackRate =
+    soundStyle === "soft" ? 0.88 : soundStyle === "signal" ? 1.16 : 1;
+  notificationAudio.preservesPitch = false;
   notificationAudio.pause();
   notificationAudio.currentTime = 0;
   const outputDeviceId = options.outputDeviceId || settings.audioOutputDeviceId;
@@ -39,6 +44,7 @@ export async function playNotificationSound(options = {}) {
 
 export async function startRingtone() {
   const settings = getPreferences();
+  if (document.documentElement.dataset.supporterMute === "true") return Promise.resolve();
   ringtoneAudio ||= audioElement(ringtoneUrl, 0.78, true);
   ringtoneAudio.volume = Math.max(
     0,
@@ -63,6 +69,7 @@ export function stopRingtone() {
 }
 
 export function playCallEventSound(type) {
+  if (document.documentElement.dataset.supporterMute === "true") return Promise.resolve();
   const source = type === "join" ? joinUrl : type === "leave" ? leaveUrl : "";
   if (!source) return Promise.resolve();
   const sound = audioElement(source, 0.8);

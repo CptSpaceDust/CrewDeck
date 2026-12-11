@@ -33,6 +33,7 @@ const sections = [
   "friends",
   "moderation",
   "saved",
+  "snoozed",
 ];
 
 export default function NotificationsPage({ user, onNavigate }) {
@@ -45,7 +46,7 @@ export default function NotificationsPage({ user, onNavigate }) {
   async function load() {
     try {
       setError("");
-      setItems(await getCrewInbox(user.id));
+      setItems(await getCrewInbox(user.id, { includeSnoozed: true }));
     } catch (nextError) {
       setError(nextError.message);
     } finally {
@@ -85,9 +86,11 @@ export default function NotificationsPage({ user, onNavigate }) {
     () =>
       items.filter((item) =>
         filter === "all"
-          ? true
+          ? !item.is_snoozed
           : filter === "saved"
             ? item.inbox_state?.saved_for_later
+            : filter === "snoozed"
+              ? item.is_snoozed
             : item.category === filter,
       ),
     [items, filter],
@@ -234,6 +237,18 @@ export default function NotificationsPage({ user, onNavigate }) {
                   </div>
                   <strong>{item.title}</strong>
                   <p>{item.message}</p>
+                  <small className="notification-source-explanation">
+                    Why you received this: {actions.source_explanation ||
+                      (item.category === "messages"
+                        ? "message activity you allow"
+                        : item.category === "meetups"
+                          ? "a meetup or event update"
+                          : item.category === "friends"
+                            ? "friend activity"
+                            : item.category === "moderation"
+                              ? "an account or safety update"
+                              : `${item.category} activity`)}.
+                  </small>
                   <div className="inbox-inline-actions">
                     {actions.meetup_id && (
                       <>
@@ -333,18 +348,31 @@ export default function NotificationsPage({ user, onNavigate }) {
                       <Bookmark />
                       {item.inbox_state?.saved_for_later ? "Unsave" : "Later"}
                     </button>
-                    <button
-                      onClick={async () => {
-                        await saveInboxState(user.id, item.id, {
-                          snoozed_until: new Date(
-                            Date.now() + 3600000,
-                          ).toISOString(),
-                        });
-                        await load();
-                      }}
-                    >
-                      <Clock3 />1 hour
-                    </button>
+                    {item.is_snoozed ? (
+                      <button
+                        onClick={async () => {
+                          await saveInboxState(user.id, item.id, {
+                            snoozed_until: null,
+                          });
+                          await load();
+                        }}
+                      >
+                        <Clock3 /> Restore now
+                      </button>
+                    ) : (
+                      <button
+                        onClick={async () => {
+                          await saveInboxState(user.id, item.id, {
+                            snoozed_until: new Date(
+                              Date.now() + 3600000,
+                            ).toISOString(),
+                          });
+                          await load();
+                        }}
+                      >
+                        <Clock3 />1 hour
+                      </button>
+                    )}
                   </div>
                 </div>
               </article>

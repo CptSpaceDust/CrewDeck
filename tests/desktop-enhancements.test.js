@@ -48,6 +48,11 @@ test("desktop enhancements cover notifications, drafts, reminders, and privacy",
   assert.match(preferences, /enterToSend/);
   assert.match(preferences, /audioInputDeviceId/);
   assert.match(preferences, /desktopNotifications/);
+  assert.match(preferences, /lowBandwidthMode/);
+  assert.match(preferences, /dataset\.bandwidth/);
+  assert.match(settings, /Low-bandwidth mode/);
+  assert.match(enhancements, /Connection found\. Verifying CrewDeck services/);
+  assert.match(enhancements, /Connection restored\. Live updates are active again/);
   assert.match(mayuLoader, /mayu-walk-6\.png/);
   assert.match(mayuLoader, /src=\{walkFrames\[frame\]\}/);
   assert.doesNotMatch(mayuLoader, /backgroundImage/);
@@ -57,10 +62,10 @@ test("desktop enhancements cover notifications, drafts, reminders, and privacy",
   );
   assert.match(startup, /startup-sequence/);
   assert.match(startup, /startup-scan-line/);
-  assert.match(startup, /startup-orbit-icons/);
-  assert.match(startup, /MessagesSquare/);
-  assert.match(startup, /RadioTower/);
-  assert.doesNotMatch(startup, /Mayu|mayu/);
+  assert.match(startup, /startup-artwork/);
+  assert.match(startup, /mayu-update-desk\.png/);
+  assert.match(startup, /Establishing your private crew link/);
+  assert.doesNotMatch(startup, /startup-orbit-icons|MessagesSquare|RadioTower/);
   assert.match(app, /<StartupScreen \/>/);
   assert.match(auth, /auth-card-\$\{mode\}/);
   assert.match(auth, /Forgot password\?/);
@@ -136,7 +141,8 @@ test("closing the desktop window keeps realtime notifications running in the tra
   const main = read("src", "main.js");
   const settings = read("src", "renderer", "components", "AppSettings.jsx");
 
-  assert.match(main, /new Tray\(ICON_PATH\)/);
+  assert.match(main, /new Tray\(buildTrayIcon\(trayUnread\)\)/);
+  assert.match(main, /tray\.setImage\(buildTrayIcon\(trayUnread\)\)/);
   assert.match(main, /label: "Open CrewDeck"/);
   assert.match(main, /label: "Quit CrewDeck"/);
   assert.match(main, /mainWindow\.on\("close", \(event\) =>/);

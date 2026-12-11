@@ -141,6 +141,11 @@ function CrewEventCard({ event, user, profile, run, cancel }) {
           <Users /> {attending}/{event.capacity} attending
           {waitlisted ? ` · ${waitlisted} waiting` : ""}
         </span>
+        {event.rsvp_deadline && (
+          <span>
+            RSVP closes {new Date(event.rsvp_deadline).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+          </span>
+        )}
         {event.location_name && <span>{event.location_name}</span>}
       </div>
       <div className="board-tag-row">

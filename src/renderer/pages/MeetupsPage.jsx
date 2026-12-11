@@ -318,13 +318,53 @@ const localAvailabilityLabel = (item) => {
 
 function AvailabilityModal({ user, rows = [], onClose, onSaved }) {
   const [allDay, setAllDay] = useState(true);
+  const [entryKind, setEntryKind] = useState("unavailable");
   const [busy, setBusy] = useState(false);
   const [longTermBusy, setLongTermBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [exceptions, setExceptions] = useState([]);
+  const [recurringPatterns, setRecurringPatterns] = useState([]);
+  const [preferences, setPreferences] = useState({
+    preferred_start: "09:00",
+    preferred_end: "22:00",
+    share_time_zone: true,
+    share_preferred_hours: true,
+  });
   const mine = (Array.isArray(rows) ? rows : []).filter(
     (item) => item?.user_id === user.id,
   );
   const longTerm = mine.find((item) => item.indefinite);
+  async function loadPlanningPreferences() {
+    const [preferenceResult, exceptionResult, recurringResult] = await Promise.all([
+      supabase
+        .from("meetup_scheduling_preferences")
+        .select("preferred_start,preferred_end,share_time_zone,share_preferred_hours")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("meetup_availability_exceptions")
+        .select("id,exception_date,start_time,end_time,availability,time_zone,private_note")
+        .eq("user_id", user.id)
+        .gte("exception_date", dateKey(new Date()))
+        .order("exception_date")
+        .order("start_time"),
+      supabase
+        .from("meetup_recurring_availability")
+        .select("id,weekday,start_time,end_time,availability,time_zone,active")
+        .eq("user_id", user.id)
+        .eq("active", true)
+        .order("weekday")
+        .order("start_time"),
+    ]);
+    if (!preferenceResult.error && preferenceResult.data)
+      setPreferences((current) => ({ ...current, ...preferenceResult.data }));
+    if (!exceptionResult.error) setExceptions(exceptionResult.data || []);
+    if (!recurringResult.error)
+      setRecurringPatterns(recurringResult.data || []);
+  }
+  useEffect(() => {
+    loadPlanningPreferences().catch(() => {});
+  }, [user.id]);
   async function toggleLongTerm(event) {
     const enabled = event.target.checked;
     setLongTermBusy(true);
@@ -349,16 +389,35 @@ function AvailabilityModal({ user, rows = [], onClose, onSaved }) {
     setBusy(true);
     setMessage("");
     try {
-      await addMeetupAvailability(user.id, {
-        block_date: form.get("date"),
-        all_day: allDay,
-        start_time: form.get("start"),
-        end_time: form.get("end"),
-        time_zone: localTimeZoneName(),
-      });
+      if (entryKind === "available") {
+        const start = allDay ? null : form.get("start");
+        const end = allDay ? null : form.get("end");
+        if (!allDay && (!start || !end || start >= end))
+          throw new Error("Choose a valid starting and ending time.");
+        const { error } = await supabase
+          .from("meetup_availability_exceptions")
+          .insert({
+            user_id: user.id,
+            exception_date: form.get("date"),
+            start_time: start,
+            end_time: end,
+            availability: "available",
+            time_zone: localTimeZoneName(),
+            private_note: String(form.get("private_note") || "").trim() || null,
+          });
+        if (error) throw error;
+      } else {
+        await addMeetupAvailability(user.id, {
+          block_date: form.get("date"),
+          all_day: allDay,
+          start_time: form.get("start"),
+          end_time: form.get("end"),
+          time_zone: localTimeZoneName(),
+        });
+      }
       formElement.reset();
       setAllDay(true);
-      await onSaved();
+      await Promise.all([onSaved(), loadPlanningPreferences()]);
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -368,6 +427,80 @@ function AvailabilityModal({ user, rows = [], onClose, onSaved }) {
   async function remove(item) {
     await deleteMeetupAvailability(item.id, user.id);
     await onSaved();
+  }
+  async function removeException(item) {
+    const { error } = await supabase
+      .from("meetup_availability_exceptions")
+      .delete()
+      .eq("id", item.id)
+      .eq("user_id", user.id);
+    if (error) return setMessage(error.message);
+    await loadPlanningPreferences();
+  }
+  async function savePreferences(event) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    const form = new FormData(event.currentTarget);
+    const next = {
+      user_id: user.id,
+      preferred_start: form.get("preferred_start"),
+      preferred_end: form.get("preferred_end"),
+      share_time_zone: form.get("share_time_zone") === "on",
+      share_preferred_hours: form.get("share_preferred_hours") === "on",
+      updated_at: new Date().toISOString(),
+    };
+    try {
+      if (next.preferred_start === next.preferred_end)
+        throw new Error("Preferred hours need a starting and ending time.");
+      const { error } = await supabase
+        .from("meetup_scheduling_preferences")
+        .upsert(next, { onConflict: "user_id" });
+      if (error) throw error;
+      setPreferences(next);
+      setMessage("Scheduling preferences saved.");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveRecurringPattern(event) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    setBusy(true);
+    const form = new FormData(formElement);
+    try {
+      const start = form.get("start_time");
+      const end = form.get("end_time");
+      if (!start || !end || start >= end)
+        throw new Error("Recurring hours need a valid start and end time.");
+      const { error } = await supabase.from("meetup_recurring_availability").insert({
+        user_id: user.id,
+        weekday: Number(form.get("weekday")),
+        start_time: start,
+        end_time: end,
+        availability: form.get("availability"),
+        time_zone: localTimeZoneName(),
+      });
+      if (error) throw error;
+      formElement.reset();
+      setMessage("Recurring availability saved.");
+      await loadPlanningPreferences();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function removeRecurringPattern(id) {
+    const { error } = await supabase
+      .from("meetup_recurring_availability")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id);
+    if (error) return setMessage(error.message);
+    await loadPlanningPreferences();
   }
   return (
     <Modal
@@ -416,13 +549,22 @@ function AvailabilityModal({ user, rows = [], onClose, onSaved }) {
                   required
                 />
               </Field>
+              <div className="meetup-availability-kind" role="group" aria-label="Availability type">
+                <button type="button" className={entryKind === "unavailable" ? "active" : ""} aria-pressed={entryKind === "unavailable"} onClick={() => setEntryKind("unavailable")}>Block this time</button>
+                <button type="button" className={entryKind === "available" ? "active" : ""} aria-pressed={entryKind === "available"} onClick={() => setEntryKind("available")}>Make an exception</button>
+              </div>
+              <p className="micro-copy">
+                {entryKind === "available"
+                  ? "An exception marks you available even if a connected calendar says you are busy. Notes stay private."
+                  : "Blocked time is shown to other members only as unavailable."}
+              </p>
               <label className="check-field">
                 <input
                   type="checkbox"
                   checked={allDay}
                   onChange={(event) => setAllDay(event.target.checked)}
                 />
-                <span>Unavailable all day</span>
+                <span>{entryKind === "available" ? "Available all day" : "Unavailable all day"}</span>
               </label>
               {!allDay && (
                 <div className="form-grid">
@@ -434,8 +576,17 @@ function AvailabilityModal({ user, rows = [], onClose, onSaved }) {
                   </Field>
                 </div>
               )}
+              {entryKind === "available" && (
+                <Field label="Private note" hint="Optional · only you can see this">
+                  <input name="private_note" maxLength="180" placeholder="Calendar entry is flexible" />
+                </Field>
+              )}
               <button className="button primary" disabled={busy}>
-                {busy ? "Saving…" : "Add off time"}
+                {busy
+                  ? "Saving…"
+                  : entryKind === "available"
+                    ? "Add availability exception"
+                    : "Add off time"}
               </button>
             </>
           )}
@@ -474,7 +625,55 @@ function AvailabilityModal({ user, rows = [], onClose, onSaved }) {
                 </article>
               );
             })}
+            {exceptions.map((item) => (
+              <article key={item.id} className="availability-exception-row">
+                <div>
+                  <strong>{new Date(`${item.exception_date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</strong>
+                  <span>{item.start_time && item.end_time ? `${String(item.start_time).slice(0, 5)}–${String(item.end_time).slice(0, 5)} available` : "Available all day"}</span>
+                  {item.private_note && <small>{item.private_note}</small>}
+                </div>
+                <button type="button" className="icon-button" title="Remove exception" onClick={() => removeException(item)}><Trash2 /></button>
+              </article>
+            ))}
           </section>
+        )}
+        {!longTerm && (
+          <form className="availability-preferences" onSubmit={savePreferences}>
+            <div>
+              <h3>Preferred scheduling hours</h3>
+              <p className="micro-copy">These hours improve suggestion ranking; they do not block invitations.</p>
+            </div>
+            <div className="form-grid">
+              <Field label="Prefer after"><input name="preferred_start" type="time" value={String(preferences.preferred_start || "09:00").slice(0, 5)} onChange={(event) => setPreferences((current) => ({ ...current, preferred_start: event.target.value }))} /></Field>
+              <Field label="Prefer before"><input name="preferred_end" type="time" value={String(preferences.preferred_end || "22:00").slice(0, 5)} onChange={(event) => setPreferences((current) => ({ ...current, preferred_end: event.target.value }))} /></Field>
+            </div>
+            <label className="check-field"><input name="share_time_zone" type="checkbox" checked={preferences.share_time_zone !== false} onChange={(event) => setPreferences((current) => ({ ...current, share_time_zone: event.target.checked }))} /><span>Show my time zone in schedule comparison</span></label>
+            <label className="check-field"><input name="share_preferred_hours" type="checkbox" checked={preferences.share_preferred_hours !== false} onChange={(event) => setPreferences((current) => ({ ...current, share_preferred_hours: event.target.checked }))} /><span>Use my preferred hours when ranking suggestions</span></label>
+            <button className="button secondary" disabled={busy}>Save scheduling preferences</button>
+          </form>
+        )}
+        {!longTerm && (
+          <form className="availability-preferences recurring-availability-form" onSubmit={saveRecurringPattern}>
+            <div>
+              <h3>Recurring availability</h3>
+              <p className="micro-copy">Set a repeating weekly pattern. A one-date exception always takes priority.</p>
+            </div>
+            <div className="form-grid recurring-availability-grid">
+              <Field label="Day"><select name="weekday" defaultValue="1">{["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((day, index) => <option key={day} value={index}>{day}</option>)}</select></Field>
+              <Field label="Type"><select name="availability" defaultValue="available"><option value="available">Usually available</option><option value="unavailable">Usually unavailable</option></select></Field>
+              <Field label="From"><input name="start_time" type="time" defaultValue="18:00" required /></Field>
+              <Field label="Until"><input name="end_time" type="time" defaultValue="22:00" required /></Field>
+            </div>
+            <button className="button secondary" disabled={busy}>Add weekly pattern</button>
+            <div className="recurring-availability-list">
+              {recurringPatterns.map((pattern) => (
+                <span key={pattern.id}>
+                  <span><strong>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][pattern.weekday]}</strong> · {String(pattern.start_time).slice(0, 5)}–{String(pattern.end_time).slice(0, 5)} · {pattern.availability}</span>
+                  <button type="button" className="icon-button" title="Remove weekly pattern" onClick={() => removeRecurringPattern(pattern.id)}><Trash2 /></button>
+                </span>
+              ))}
+            </div>
+          </form>
         )}
         {!longTerm && <CalendarAutomation onChanged={onSaved} />}
       </div>
@@ -534,6 +733,8 @@ export default function MeetupsPage({ user, profile, myMeetupsOnly = false }) {
   }, [planningKind]);
   const formHeadingRef = useRef(null);
   const requestFormRef = useRef(null);
+  const meetupDraftRef = useRef(null);
+  const meetupDraftTimerRef = useRef(null);
   const meetups = Array.isArray(meetupLoader.data) ? meetupLoader.data : [];
   const profiles = Array.isArray(profileLoader.data) ? profileLoader.data : [];
   const availability = Array.isArray(availabilityLoader.data)
@@ -573,6 +774,95 @@ export default function MeetupsPage({ user, profile, myMeetupsOnly = false }) {
     ),
   ];
   const approved = meetups.filter((item) => item.status === "approved");
+
+  useEffect(() => {
+    let cancelled = false;
+    supabase
+      .from("meetup_planning_drafts")
+      .select("payload,updated_at")
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (cancelled || !data?.payload) return;
+        const draft = data.payload;
+        meetupDraftRef.current = draft.form || {};
+        setSelectedPerson(draft.selectedPerson || "");
+        setSelectedParticipants(
+          Array.isArray(draft.selectedParticipants)
+            ? draft.selectedParticipants
+            : [],
+        );
+        setPlanningKind(draft.planningKind === "event" ? "event" : "meetup");
+        setSelected(draft.selectedDate || null);
+        setPreferredTime(draft.form?.time || "18:00");
+        setDuration(Number(draft.form?.duration || 1));
+        setRecurrence(draft.form?.recurrence || "none");
+        setMinimumAttendance(draft.form?.minimum_attendance || "");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user.id]);
+
+  useEffect(() => {
+    const form = requestFormRef.current;
+    const values = meetupDraftRef.current;
+    if (!form || !values) return;
+    for (const [name, value] of Object.entries(values)) {
+      const control = form.elements.namedItem(name);
+      if (!control || ["time", "duration", "recurrence", "minimum_attendance"].includes(name))
+        continue;
+      if (control instanceof RadioNodeList) control.value = String(value ?? "");
+      else if (control.type === "checkbox") control.checked = Boolean(value);
+      else control.value = String(value ?? "");
+    }
+    meetupDraftRef.current = null;
+  }, [selected, planningKind]);
+
+  useEffect(() => {
+    const form = requestFormRef.current;
+    if (!form || !selected) return undefined;
+    const saveDraft = () => {
+      clearTimeout(meetupDraftTimerRef.current);
+      meetupDraftTimerRef.current = window.setTimeout(async () => {
+        const values = Object.fromEntries(new FormData(form).entries());
+        for (const checkbox of form.querySelectorAll('input[type="checkbox"][name]'))
+          values[checkbox.name] = checkbox.checked;
+        await supabase.from("meetup_planning_drafts").upsert(
+          {
+            user_id: user.id,
+            payload: {
+              selectedPerson,
+              selectedParticipants,
+              selectedDate: selected,
+              planningKind,
+              form: values,
+            },
+            revision: Date.now(),
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "user_id" },
+        );
+      }, 650);
+    };
+    form.addEventListener("input", saveDraft);
+    form.addEventListener("change", saveDraft);
+    saveDraft();
+    return () => {
+      form.removeEventListener("input", saveDraft);
+      form.removeEventListener("change", saveDraft);
+      clearTimeout(meetupDraftTimerRef.current);
+    };
+  }, [
+    user.id,
+    selected,
+    selectedPerson,
+    selectedParticipants,
+    planningKind,
+    duration,
+    recurrence,
+    minimumAttendance,
+  ]);
   const selectedBlocks = availability.filter(
     (item) =>
       selected &&
@@ -757,6 +1047,40 @@ export default function MeetupsPage({ user, profile, myMeetupsOnly = false }) {
         throw new Error(
           "That time overlaps another meetup. Choose a different start time.",
         );
+      const normalizedEventTitle = String(form.get("event_title") || "")
+        .trim()
+        .toLowerCase();
+      const potentialDuplicate = isEvent
+        ? visibleCrewEvents.find((item) => {
+            const start = new Date(item.starts_at);
+            return (
+              dateKey(start) === selected &&
+              String(item.title || "").trim().toLowerCase() === normalizedEventTitle
+            );
+          })
+        : meetups.find((item) => {
+            if (!["pending", "approved"].includes(item.status)) return false;
+            if (item.meetup_date !== selected) return false;
+            if (!involves(item, selectedIds)) return false;
+            try {
+              return Math.abs(meetupInstant(item) - requestedStart) <= 3 * 3600000;
+            } catch {
+              return false;
+            }
+          });
+      let allowDuplicate = false;
+      if (potentialDuplicate) {
+        allowDuplicate = await confirmInApp(
+          isEvent
+            ? "An event with the same title is already planned for this date. Create another one anyway?"
+            : "A meetup with these participants is already planned close to this time. Send another invitation anyway?",
+          {
+            title: "Possible duplicate plan",
+            confirmLabel: "Create anyway",
+          },
+        );
+        if (!allowDuplicate) return;
+      }
       const blocked = await restrictionMessage(user.id, "meetups");
       if (blocked) throw new Error(blocked);
       const eventFields = {
@@ -799,6 +1123,7 @@ export default function MeetupsPage({ user, profile, myMeetupsOnly = false }) {
         time_flexibility: form.get("flexibility"),
         recurrence_rule: form.get("recurrence"),
         recurrence_count: Number(form.get("recurrence_count") || 1),
+        allow_duplicate: allowDuplicate,
       };
       if (isEvent) {
         const invitedNames = String(form.get("participants") || "")
@@ -847,6 +1172,10 @@ export default function MeetupsPage({ user, profile, myMeetupsOnly = false }) {
       );
       setSelected(null);
       setRecurrence("none");
+      await supabase
+        .from("meetup_planning_drafts")
+        .delete()
+        .eq("user_id", user.id);
       await reloadAll();
     } catch (error) {
       setMessage(error.message);
@@ -887,6 +1216,39 @@ export default function MeetupsPage({ user, profile, myMeetupsOnly = false }) {
           ? "You backed out and the meetup was removed because only one person remained."
           : "You backed out. Everyone else in the meetup was notified.",
       );
+      await reloadAll();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelConfirmed(item) {
+    if (
+      !(await confirmInApp(
+        "Everyone attending will be notified and the meetup will remain visible as cancelled.",
+        {
+          title: "Cancel this meetup?",
+          confirmLabel: "Cancel meetup",
+        },
+      ))
+    )
+      return;
+    const reason = await promptInApp("Add an optional explanation.", "", {
+      title: "Cancellation reason",
+      inputLabel: "Reason",
+      confirmLabel: "Cancel meetup",
+      maxLength: 500,
+    });
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc("cancel_confirmed_meetup", {
+        meetup_key: item.id,
+        reason: String(reason || "").trim() || null,
+      });
+      if (error) throw error;
+      setMessage("Meetup cancelled. Everyone affected was notified.");
       await reloadAll();
     } catch (error) {
       setMessage(error.message);
@@ -1413,7 +1775,12 @@ export default function MeetupsPage({ user, profile, myMeetupsOnly = false }) {
                                 userId={user.id}
                                 otherName={personName(profiles, otherId)}
                                 settings={participantSettings}
-                                onChanged={reloadParticipantSettings}
+                                onChanged={() =>
+                                  Promise.all([
+                                    reloadParticipantSettings(),
+                                    meetupLoader.reload(),
+                                  ])
+                                }
                               />
                               <MeetupGroupTools
                                 meetup={item}
@@ -1423,11 +1790,22 @@ export default function MeetupsPage({ user, profile, myMeetupsOnly = false }) {
                               <button
                                 className="button danger compact-button meetup-backout"
                                 disabled={busy}
-                                onClick={() => backOut(item)}
+                                onClick={() =>
+                                  item.user_id === user.id
+                                    ? cancelConfirmed(item)
+                                    : backOut(item)
+                                }
                               >
-                                Back out of meetup
+                                {item.user_id === user.id
+                                  ? "Cancel meetup"
+                                  : "Back out of meetup"}
                               </button>
                             </>
+                          )}
+                          {item.status === "cancelled" && (
+                            <p className="meetup-denial">
+                              Cancelled{item.cancellation_reason ? `: ${item.cancellation_reason}` : "."}
+                            </p>
                           )}
                         </div>
                       </article>

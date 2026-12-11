@@ -7,6 +7,7 @@ import {
   NotebookPen,
   Phone,
   RefreshCw,
+  Search,
   Sparkles,
   UserCheck,
   UserPlus,
@@ -23,7 +24,11 @@ import {
   Modal,
   PageHeader,
 } from "../components/ui";
-import { PulseBadge, setPulseAlert, useVisiblePulses } from "../components/AvailabilityPulse";
+import {
+  PulseBadge,
+  setPulseAlert,
+  useVisiblePulses,
+} from "../components/AvailabilityPulse";
 
 const online = (person) =>
   Boolean(
@@ -63,15 +68,13 @@ export default function FriendsPage({
   const [insights, setInsights] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
+  const [foundPerson, setFoundPerson] = useState(null);
+  const [searching, setSearching] = useState(false);
 
   async function load(silent = false) {
     if (!silent) setLoading(true);
-    const [people, connections, metadata, featureSettings] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select(
-          "id,username,avatar,rank,badges,favorite_game,last_seen,online",
-        ),
+    await supabase.rpc("expire_stale_friend_requests");
+    const [connections, metadata, featureSettings] = await Promise.all([
       supabase
         .from("friendships")
         .select("*")
@@ -84,6 +87,22 @@ export default function FriendsPage({
         .eq("user_id", user.id)
         .maybeSingle(),
     ]);
+    const relatedIds = [
+      ...new Set(
+        (connections.data || []).flatMap((row) => [
+          row.requester_id,
+          row.addressee_id,
+        ]),
+      ),
+    ].filter((id) => id && id !== user.id);
+    const people = relatedIds.length
+      ? await supabase
+          .from("profiles")
+          .select(
+            "id,username,avatar,rank,badges,favorite_game,last_seen,online",
+          )
+          .in("id", relatedIds)
+      : { data: [], error: null };
     const nextSettings = featureSettings.data || {
       user_id: user.id,
       recommendations_enabled: false,
@@ -120,6 +139,54 @@ export default function FriendsPage({
         "",
     );
     if (!silent) setLoading(false);
+  }
+
+  async function findExactFriend(event) {
+    event.preventDefault();
+    const username = String(
+      new FormData(event.currentTarget).get("username") || "",
+    ).trim();
+    if (!username) return;
+    setSearching(true);
+    setFoundPerson(null);
+    const { data, error } = await supabase.rpc(
+      "find_profile_by_exact_username",
+      { search_username: username },
+    );
+    const person = Array.isArray(data) ? data[0] : data;
+    setFoundPerson(person || null);
+    setNotice(
+      error?.message ||
+        (!person
+          ? "No account matched that exact username. Check the spelling and try again."
+          : "Exact username matched."),
+    );
+    setSearching(false);
+  }
+
+  async function requestFriend(person) {
+    const permission = await supabase.rpc("can_interact_with", {
+      target_user: person.id,
+      interaction_type: "friend",
+    });
+    if (permission.error || permission.data !== true) {
+      setNotice(
+        permission.error?.message ||
+          "This crew member is not accepting friend requests from you.",
+      );
+      return;
+    }
+    const { error } = await supabase.from("friendships").upsert({
+      requester_id: user.id,
+      addressee_id: person.id,
+      status: "pending",
+      accepted_at: null,
+    });
+    setNotice(error?.message || "Friend request sent. It will expire after 30 days if unanswered.");
+    if (!error) {
+      setFoundPerson(null);
+      await load(true);
+    }
   }
 
   useEffect(() => {
@@ -208,6 +275,7 @@ export default function FriendsPage({
         nickname: String(form.get("nickname") || "").trim() || null,
         private_note: String(form.get("note") || "").trim() || null,
         is_close: form.get("close") === "on",
+        notification_level: String(form.get("notification_level") || "default"),
         updated_at: new Date().toISOString(),
       },
       { onConflict: "user_id,friend_id" },
@@ -279,13 +347,78 @@ export default function FriendsPage({
         }
       />
       {notice && <p className="form-message">{notice}</p>}
+      <section className="panel friend-section friend-exact-search">
+        <header>
+          <UserPlus />
+          <div>
+            <h2>Add a friend</h2>
+            <p>
+              Enter their complete username and press Enter. CrewDeck does not
+              browse or suggest member names while you type.
+            </p>
+          </div>
+        </header>
+        <form onSubmit={findExactFriend}>
+          <label htmlFor="friend-exact-username">Exact username</label>
+          <div>
+            <Search />
+            <input
+              id="friend-exact-username"
+              name="username"
+              minLength="2"
+              maxLength="80"
+              autoComplete="off"
+              required
+              placeholder="Enter the full username"
+            />
+            <button className="button secondary" disabled={searching}>
+              {searching ? "Checking…" : "Find exact match"}
+            </button>
+          </div>
+        </form>
+        {foundPerson && (
+          <article className="friend-exact-result">
+            <Avatar profile={foundPerson} size={52} />
+            <span>
+              <strong>{foundPerson.username}</strong>
+              <small>{foundPerson.rank || "Crew member"}</small>
+            </span>
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => requestFriend(foundPerson)}
+              disabled={friendships.some(
+                (row) =>
+                  [row.requester_id, row.addressee_id].includes(foundPerson.id) &&
+                  ["pending", "accepted"].includes(row.status),
+              )}
+            >
+              <UserPlus />
+              {friendships.some(
+                (row) =>
+                  [row.requester_id, row.addressee_id].includes(foundPerson.id) &&
+                  row.status === "accepted",
+              )
+                ? "Already friends"
+                : friendships.some(
+                      (row) =>
+                        [row.requester_id, row.addressee_id].includes(
+                          foundPerson.id,
+                        ) && row.status === "pending",
+                    )
+                  ? "Request pending"
+                  : "Add friend"}
+            </button>
+          </article>
+        )}
+      </section>
       {pending.length > 0 && (
         <section className="panel friend-section">
           <header>
             <UserPlus />
             <div>
               <h2>Friend requests</h2>
-              <p>{pending.length} waiting</p>
+              <p>{pending.length} waiting · unanswered requests expire after 30 days</p>
             </div>
           </header>
           {pending.map((row) => {
@@ -308,6 +441,7 @@ export default function FriendsPage({
                       ? "Sent you a friend request"
                       : "Your request is pending"}
                   </small>
+                  {row.expires_at && <small>Expires {new Date(row.expires_at).toLocaleDateString()}</small>}
                 </span>
                 {incoming ? (
                   <div className="friend-actions">
@@ -393,8 +527,32 @@ export default function FriendsPage({
                       ? "Plan with preset"
                       : "Invite to meetup"}
                   </button>
-                  <button onClick={() => { localStorage.setItem("crewdeck.meetup.prefill", JSON.stringify({ personId: person.id, compare: true })); onNavigate?.("MeetupCalendar.html?compare=1"); }}><Clock3/> Compare availability</button>
-                  <button onClick={async()=>{const{error}=await setPulseAlert(user.id,person.id,true);setNotice(error?.message||`You will be notified when ${person.username} becomes available.`);}}><BellRing/> Availability alert</button>
+                  <button
+                    onClick={() => {
+                      localStorage.setItem(
+                        "crewdeck.meetup.prefill",
+                        JSON.stringify({ personId: person.id, compare: true }),
+                      );
+                      onNavigate?.("MeetupCalendar.html?compare=1");
+                    }}
+                  >
+                    <Clock3 /> Compare availability
+                  </button>
+                  <button
+                    onClick={async () => {
+                      const { error } = await setPulseAlert(
+                        user.id,
+                        person.id,
+                        true,
+                      );
+                      setNotice(
+                        error?.message ||
+                          `You will be notified when ${person.username} becomes available.`,
+                      );
+                    }}
+                  >
+                    <BellRing /> Availability alert
+                  </button>
                   <button onClick={() => openInsights(person)}>
                     <Users /> Mutuals
                   </button>
@@ -507,6 +665,19 @@ export default function FriendsPage({
               />
               <span>Close friend · prioritize their notifications</span>
             </label>
+            <Field
+              label="Friend notifications"
+              hint="This overrides your normal friend-notification priority, but never hides account security alerts."
+            >
+              <select
+                name="notification_level"
+                defaultValue={editing.meta.notification_level || "default"}
+              >
+                <option value="default">Use my normal settings</option>
+                <option value="priority">Prioritize this friend</option>
+                <option value="muted">Mute optional friend alerts</option>
+              </select>
+            </Field>
             <button className="button primary">Save private details</button>
           </form>
         </Modal>

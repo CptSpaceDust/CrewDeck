@@ -2,6 +2,54 @@
 
 Every published CrewDeck release is documented here and copied into its GitHub release notes.
 
+## [3.0.0] - 2026-12-10
+
+CrewDeck V3 unifies the website, desktop app, database contract, and server-backed community experience in one major release.
+
+### Added
+
+- Added the unified CrewDeck shell with integrated messages, communities, friends, profiles, meetups, calls, Control Center, supporter customization, store, Security Center, and Captain administration.
+- Added Google and email account setup, safe identity linking and unlinking, profile review, TOTP, recovery codes, trusted-device approval, session review and revocation, account export, temporary deactivation, blocked-account management, and security preferences.
+- Added private cross-device drafts, folders, search, pins, scheduled messages, galleries, notification controls, bulk selection, delivery/retry states, uploads, spoiler controls, safe previews, deep links, voice waveform trimming, image annotation, and on-device Whisper transcription with explicit consent.
+- Added communities with channels, stages, roles, invites, rules, nicknames, events, forums, tags, templates, polls, slow mode, capacity enforcement, staff coordination, warning acknowledgments, duplicate-report groups, and organizer-only event notes.
+- Added exact-username friend discovery, profile privacy preview, and Captain-only member, rank, title, badge, content, meetup, moderation, and security administration.
+- Added comprehensive meetup availability comparison, ranked suggestions, attendee-local times, recurring availability, date exceptions, source freshness, RSVP deadlines, waitlists, reschedule approval, cancellation notices, Google scan preferences, private event classification corrections, and reviewed `.ics` import.
+- Added optional call cameras, preview mirroring, presenter pointers, reusable screen sharing, device hot swapping, local participant volume, voice activation, supported audio processing, reconnect states, screen zoom/pan/fullscreen/picture-in-picture, sound profiles, and duration reminders.
+- Added one removable USB or SD access key with one-key enforcement, immediate neutral privacy cover on removal, automatic unlock on return, Captain-only provisioning, and recovery-PIN protection without formatting the drive.
+- Added the responsive store, bundles, component inventory, checkout review, delivery/preorder guidance, guest/account orders, tracking, packing slips, digital entitlements, private signed downloads, stock alerts, and Captain product and digital-file management.
+- Added Stripe-backed supporter entitlements, tier and anniversary recognition, synchronized website/desktop cosmetics, and accessibility controls available without a paid tier.
+- Added offline/reconnecting/restored states, persistent low-bandwidth mode, tray unread counts, taskbar progress, update consent, battery-aware effects, and local release-readiness checks.
+
+### Changed
+
+- Replaced the public Crew Directory with private Friends and exact-match discovery; the full directory now appears only in Captain administration.
+- Migrated legacy community boards into official-community forums while preserving content.
+- Rebuilt messages with a left-aligned layout and removed the obsolete blue conversation bar and progress artifacts.
+- Reorganized Captain tools and retired Captain Automation and the raw workflow editor.
+- Rebuilt availability comparison and Control Center layouts for wide and compact windows without overlapping controls.
+- Calendar event classification uses deterministic local/server rules plus private owner corrections instead of an external classifier.
+- Supporter attachment limits are consistently enforced at 10 MB Free, 35 MB Cadet, 75 MB Crewmate, and 115 MB Officer.
+- Installer and startup presentation now use CrewDeck branding while retaining native Windows dragging, Snap, title-bar, tray, update, and accessibility behavior.
+
+### Fixed and secured
+
+- Added server-owned authorization and row-level-security rules for community membership, Captain actions, private notes, warnings, availability, store orders, digital files, supporter entitlements, device trust, exports, and deactivation.
+- Added idempotent Stripe fulfillment, atomic inventory reservation and deduction, private two-minute digital-download links, download limits, and duplicate-event protection.
+- Ensured Captains joining communities receive ordinary membership only and must still acknowledge rules.
+- Kept provider secrets, calendar notes, transcripts, digital storage paths, and service credentials out of renderer-visible and public records.
+- Added narrow-window, reduced-motion, keyboard, focus, contrast, offline, and recovery coverage across core flows.
+- Fixed an ambiguous community-membership relationship that prevented community lists from loading.
+- Fixed the profile renderer crash caused by an undefined badge helper.
+- Moved message selection into the conversation header and repaired composer counter and preview-button spacing.
+- Replaced native gray settings dropdowns with the themed CrewDeck selector treatment.
+
+### Release requirements
+
+- Apply and verify pending Supabase migrations and Edge Functions in staging before any production rollout.
+- Validate Stripe paid, failed, delayed, duplicate, refunded, canceled, upgraded, downgraded, and renewed events plus digital downloads, stock alerts, Billing Portal, and tax settings in staging.
+- Test the signed Windows installer on a clean profile, including recovery, updater behavior, DPI, multiple monitors, tray badges, title-bar controls, and removable-key recovery.
+- Complete the final screenshot review and obtain explicit Captain approval before publishing.
+
 ## [2.0.17] - 2026-11-14
 
 ### Added

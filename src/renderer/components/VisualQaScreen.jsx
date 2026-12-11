@@ -1,10 +1,17 @@
 import { AvailabilityOverlap } from "./AvailabilityOverlap";
 import PhysicalAccessKey from "./PhysicalAccessKey";
 import PrivacyCover from "./PrivacyCover";
+import SupporterCustomization from "./SupporterCustomization";
 import "../captain.css";
 
 export default function VisualQaScreen({ view }) {
   if (view === "privacy-cover") return <PrivacyCover />;
+  if (view === "supporter-customization")
+    return (
+      <main className="page settings-page visual-qa-supporter">
+        <SupporterCustomization user={{ id: "visual-qa" }} />
+      </main>
+    );
   if (view === "physical-key")
     return (
       <main className="page captain-page">

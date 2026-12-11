@@ -23,6 +23,7 @@ export function CommunityStatus() {
         supabase
           .from("community_announcements")
           .select("id,title,body,target,publish_at,expires_at")
+          .is("cancelled_at", null)
           .in("target", ["all", "app"])
           .lte("publish_at", new Date().toISOString())
           .order("publish_at", { ascending: false })
@@ -77,22 +78,42 @@ export function CommunityStatus() {
 }
 
 export function ConnectivityBanner() {
-  const [online, setOnline] = useState(navigator.onLine);
+  const [state, setState] = useState(navigator.onLine ? "online" : "offline");
   useEffect(() => {
-    const yes = () => setOnline(true),
-      no = () => setOnline(false);
+    let alive = true;
+    let restoredTimer;
+    const verify = async () => {
+      if (!navigator.onLine) return setState("offline");
+      setState("reconnecting");
+      const result = await Promise.race([
+        supabase.from("community_system_state").select("id").eq("id", true).maybeSingle(),
+        new Promise((resolve) => setTimeout(() => resolve({ error: new Error("Connection check timed out") }), 5000)),
+      ]);
+      if (!alive) return;
+      if (result?.error) return setState("offline");
+      setState("restored");
+      restoredTimer = setTimeout(() => alive && setState("online"), 2600);
+    };
+    const yes = () => verify(),
+      no = () => { clearTimeout(restoredTimer); setState("offline"); };
     addEventListener("online", yes);
     addEventListener("offline", no);
     return () => {
+      alive = false;
+      clearTimeout(restoredTimer);
       removeEventListener("online", yes);
       removeEventListener("offline", no);
     };
   }, []);
-  if (online) return null;
+  if (state === "online") return null;
+  const content = state === "reconnecting"
+    ? { icon: <Wrench />, text: "Connection found. Verifying CrewDeck services…" }
+    : state === "restored"
+      ? { icon: <CheckCircle2 />, text: "Connection restored. Live updates are active again." }
+      : { icon: <CloudOff />, text: "You’re offline. Drafts stay saved and CrewDeck will reconnect automatically." };
   return (
-    <div className="offline-banner" role="status">
-      <CloudOff /> You’re offline. Drafts are saved and the app will reconnect
-      automatically.
+    <div className={`offline-banner ${state}`} role="status" aria-live="polite">
+      {content.icon} {content.text}
     </div>
   );
 }

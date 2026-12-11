@@ -139,10 +139,11 @@ export async function uploadMessageAttachment({
   messageId = null,
   file,
   durationSeconds = null,
+  isSpoiler = false,
   onProgress,
 }) {
-  if (!file || file.size > 10 * 1024 * 1024)
-    throw new Error("Choose a file that is 10 MB or smaller.");
+  if (!file || file.size > 115 * 1024 * 1024)
+    throw new Error("Choose a file that is 115 MB or smaller.");
   const base64 = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Unable to read this file."));
@@ -195,6 +196,7 @@ export async function uploadMessageAttachment({
         mimeType: file.type,
         base64,
         durationSeconds,
+        isSpoiler,
       }),
     );
   });
@@ -268,6 +270,19 @@ export async function saveConversationPreference(
       .select()
       .single(),
   );
+}
+
+export async function getRecentConversationIds(userId, kind, limit = 5) {
+  const { data, error } = await supabase
+    .from("conversation_preferences")
+    .select("conversation_id,recently_viewed_at")
+    .eq("user_id", userId)
+    .eq("conversation_kind", kind)
+    .not("recently_viewed_at", "is", null)
+    .order("recently_viewed_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data || []).map((item) => item.conversation_id);
 }
 
 export async function toggleMessageReaction(

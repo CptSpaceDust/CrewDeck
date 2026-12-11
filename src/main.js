@@ -5,8 +5,11 @@ const {
   ipcMain,
   Menu,
   net,
+  nativeImage,
   Notification,
+  powerMonitor,
   protocol,
+  screen,
   session,
   shell,
   Tray,
@@ -29,7 +32,7 @@ const DEEP_LINK_SCHEMES = ["crewdeck", "cptspacedust"];
 const PRIMARY_DEEP_LINK_SCHEME = DEEP_LINK_SCHEMES[0];
 const APP_USER_MODEL_ID = "com.crewdeck.app";
 const RENDERER_ROOT = path.join(__dirname, "..", "dist-renderer");
-const ICON_PATH = path.join(__dirname, "..", "assets", "icon.png");
+const ICON_PATH = path.join(__dirname, "..", "assets", "crewdeck-icon-v3.png");
 const isDevelopment = process.argv.includes("--dev");
 
 // Carry sessions, drafts, and PIN settings into the rebranded user-data folder.
@@ -84,6 +87,7 @@ let pendingDeepLink = "";
 let pendingNotificationRoute = "";
 let pendingDisplaySourceId = "";
 let pendingShareTarget = "";
+let trayUnread = 0;
 const messageWindows = new Set();
 const activeNotifications = new Set();
 let updateState = {
@@ -128,6 +132,13 @@ async function listRemovableDrives() {
 
 function sendUpdateState(patch = {}) {
   updateState = { ...updateState, ...patch, currentVersion: app.getVersion() };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (updateState.status === "downloading")
+      mainWindow.setProgressBar(
+        Math.max(0, Math.min(1, updateState.percent / 100)),
+      );
+    else mainWindow.setProgressBar(-1);
+  }
   mainWindow?.webContents.send("updater:state", updateState);
   return updateState;
 }
@@ -143,7 +154,9 @@ function configureUpdater() {
     return;
   }
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Installation is always an explicit choice in the renderer. Merely closing
+  // CrewDeck must never restart the app into an update without consent.
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("checking-for-update", () =>
     sendUpdateState({ status: "checking", message: "Checking for updates…" }),
   );
@@ -305,11 +318,60 @@ function showMainWindow() {
 
 function updateTrayMenu() {
   if (!tray || tray.isDestroyed()) return;
+  tray.setImage(buildTrayIcon(trayUnread));
+  tray.setToolTip(
+    trayUnread > 0
+      ? `CrewDeck · ${trayUnread > 99 ? "99+" : trayUnread} unread`
+      : "CrewDeck",
+  );
   tray.setContextMenu(
     Menu.buildFromTemplate([
       {
         label: "Open CrewDeck",
         click: showMainWindow,
+      },
+      {
+        label:
+          trayUnread > 0
+            ? `Notifications (${trayUnread > 99 ? "99+" : trayUnread})`
+            : "Notifications",
+        click: () => {
+          showMainWindow();
+          mainWindow?.webContents.send(
+            "desktop:navigate",
+            "Notifications.html",
+          );
+        },
+      },
+      {
+        label: "Set status",
+        submenu: [
+          ["Free now", 60],
+          ["Free later", 240],
+          ["Busy", 240],
+          ["Do not disturb", 480],
+        ]
+          .map(([label, minutes]) => ({
+            label,
+            click: () =>
+              mainWindow?.webContents.send("desktop:tray-presence", {
+                message: label,
+                expiresAt: new Date(
+                  Date.now() + minutes * 60_000,
+                ).toISOString(),
+              }),
+          }))
+          .concat([
+            { type: "separator" },
+            {
+              label: "Clear status",
+              click: () =>
+                mainWindow?.webContents.send("desktop:tray-presence", {
+                  message: null,
+                  expiresAt: null,
+                }),
+            },
+          ]),
       },
       {
         label: accessKeyStore?.settings.enabled
@@ -338,9 +400,31 @@ function updateTrayMenu() {
   );
 }
 
+function buildTrayIcon(unread = 0) {
+  const icon = nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16, quality: "best" });
+  if (!unread) return icon;
+  const bitmap = Buffer.from(icon.toBitmap());
+  const width = 16;
+  const centerX = 12;
+  const centerY = 4;
+  for (let y = 0; y < 16; y += 1) {
+    for (let x = 0; x < 16; x += 1) {
+      const distance = Math.hypot(x - centerX, y - centerY);
+      if (distance > 4.1) continue;
+      const offset = (y * width + x) * 4;
+      const edge = distance > 3.1;
+      bitmap[offset] = edge ? 245 : 255;
+      bitmap[offset + 1] = edge ? 247 : 92;
+      bitmap[offset + 2] = edge ? 255 : 74;
+      bitmap[offset + 3] = 255;
+    }
+  }
+  return nativeImage.createFromBitmap(bitmap, { width: 16, height: 16, scaleFactor: 1 });
+}
+
 function createTray() {
   if (tray && !tray.isDestroyed()) return;
-  tray = new Tray(ICON_PATH);
+  tray = new Tray(buildTrayIcon(trayUnread));
   tray.setToolTip("CrewDeck");
   tray.on("click", showMainWindow);
   tray.on("double-click", showMainWindow);
@@ -458,6 +542,12 @@ function createWindow() {
     title: "CrewDeck",
     icon: ICON_PATH,
     backgroundColor: "#070b16",
+    titleBarStyle: "hidden",
+    titleBarOverlay: {
+      color: "#07101f",
+      symbolColor: "#d9ebff",
+      height: 42,
+    },
     show: !launchedHidden,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -633,12 +723,14 @@ function setupIpc() {
       thumbnailSize: { width: 360, height: 203 },
       fetchWindowIcons: true,
     });
+    const displays = screen.getAllDisplays();
     return sources.map((source) => ({
       id: source.id,
       name: source.name,
       thumbnail: source.thumbnail.toDataURL(),
       icon: source.appIcon?.toDataURL() || "",
       kind: source.id.startsWith("screen:") ? "screen" : "window",
+      display: source.display_id ? displays.find((display) => String(display.id) === String(source.display_id))?.size || null : null,
     }));
   });
   ipcMain.handle("screen-share:select-source", (event, sourceId) => {
@@ -773,6 +865,19 @@ function setupIpc() {
     platform: process.platform,
     appUserModelId: APP_USER_MODEL_ID,
   }));
+  ipcMain.on("desktop:set-unread", (_event, value) => {
+    trayUnread = Math.max(0, Math.floor(Number(value) || 0));
+    updateTrayMenu();
+  });
+  ipcMain.on("desktop:set-taskbar-progress", (_event, value) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const progress = Number(value);
+    mainWindow.setProgressBar(
+      Number.isFinite(progress) && progress >= 0
+        ? Math.max(0, Math.min(1, progress))
+        : -1,
+    );
+  });
   ipcMain.handle("desktop:test-notification", () =>
     showDesktopNotification({
       title: "Notifications are working",
@@ -782,6 +887,16 @@ function setupIpc() {
   );
   ipcMain.handle("system:get-startup", () => ({
     enabled: app.getLoginItemSettings().openAtLogin,
+  }));
+  ipcMain.handle("system:get-install-info", () => ({
+    version: app.getVersion(),
+    edition: process.env.PORTABLE_EXECUTABLE_FILE ? "Portable" : "Setup",
+    executablePath: app.getPath("exe"),
+    uninstallHelp:
+      "Windows Settings → Apps → Installed apps → CrewDeck → Uninstall",
+  }));
+  ipcMain.handle("system:get-power-state", () => ({
+    onBattery: powerMonitor.isOnBatteryPower(),
   }));
   ipcMain.handle("system:set-startup", (_event, enabled) => {
     app.setLoginItemSettings({
@@ -949,6 +1064,12 @@ if (!gotSingleInstanceLock) {
     configurePermissions();
     setupIpc();
     createWindow();
+    const publishPowerState = () =>
+      mainWindow?.webContents.send("system:power-state", {
+        onBattery: powerMonitor.isOnBatteryPower(),
+      });
+    powerMonitor.on("on-battery", publishPowerState);
+    powerMonitor.on("on-ac", publishPowerState);
     createTray();
     startAccessKeyMonitor();
     configureUpdater();

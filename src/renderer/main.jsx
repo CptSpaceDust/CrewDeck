@@ -62,6 +62,7 @@ if (!window.desktop) {
     openExternal: (url) => window.open(url, "_blank", "noopener,noreferrer"),
     onNavigate: () => () => {},
     onDeepLink: () => () => {},
+    onTrayPresence: () => () => {},
     updater: {
       getState: async () => ({
         status: "unavailable",
@@ -105,7 +106,9 @@ if (!window.desktop) {
   };
 }
 
-const visualQa = ["127.0.0.1", "localhost"].includes(location.hostname)
+const visualQa =
+  ["127.0.0.1", "localhost"].includes(location.hostname) ||
+  location.protocol === "file:"
   ? new URLSearchParams(location.search).get("visual-qa")
   : "";
 if (visualQa === "physical-key") {

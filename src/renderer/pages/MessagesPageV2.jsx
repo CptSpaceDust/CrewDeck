@@ -17,10 +17,12 @@ import {
   Hash,
   History,
   Headphones,
+  ListChecks,
   Monitor,
   MonitorUp,
   MoreVertical,
   Phone,
+  PhoneCall,
   PhoneOff,
   Plus,
   Reply,
@@ -28,6 +30,9 @@ import {
   Search,
   Trash2,
   Users,
+  UserPlus,
+  Video,
+  VideoOff,
   Volume2,
   VolumeX,
   Wifi,
@@ -54,6 +59,7 @@ import {
 import { confirmInApp, promptInApp } from "../components/InAppDialog";
 import MessageComposer, {
   FormattedMessage,
+  OnDemandTranslation,
   MessageNotices,
   MessageReplyQuote,
 } from "../components/MessageComposer";
@@ -97,11 +103,33 @@ import { supabase } from "../lib/supabase";
 import { playCallEventSound, startRingtone, stopRingtone } from "../lib/sounds";
 import {
   changeGroupRole,
+  getRecentConversationIds,
   markMessageRead,
   removeStagedMessageAttachment,
   scheduleConversationMessage,
+  saveConversationPreference,
   uploadMessageAttachment,
 } from "../lib/crewFeatures";
+
+function formatMessageTimestamp(value, style = "compact") {
+  const date = new Date(value);
+  if (style === "full")
+    return date.toLocaleString([], {
+      dateStyle: "full",
+      timeStyle: "long",
+    });
+  if (style === "local")
+    return date.toLocaleString([], {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  return date.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 import {
   conversationUnreadCount,
   getPreferences,
@@ -156,6 +184,8 @@ function MessageDayDivider({ value }) {
 
 function playCallTone(type) {
   try {
+    const soundProfile = getPreferences().callJoinSoundProfile || "standard";
+    if ((type === "join" || type === "leave") && soundProfile === "silent") return;
     callAudioContext ||= new (window.AudioContext ||
       window.webkitAudioContext)();
     if (callAudioContext.state === "suspended") callAudioContext.resume();
@@ -191,7 +221,8 @@ function playCallTone(type) {
       oscillator.type = type === "ring" ? "sine" : "triangle";
       oscillator.frequency.value = frequency;
       gain.gain.setValueAtTime(0.0001, now + offset);
-      gain.gain.exponentialRampToValueAtTime(0.12, now + offset + 0.015);
+      const peak = soundProfile === "soft" && (type === "join" || type === "leave") ? 0.055 : 0.12;
+      gain.gain.exponentialRampToValueAtTime(peak, now + offset + 0.015);
       gain.gain.exponentialRampToValueAtTime(
         0.0001,
         now + offset + (type === "ring" ? 0.28 : 0.13),
@@ -220,9 +251,26 @@ function participantProfile(participant, local = false) {
   };
 }
 
+function MessageSenderLine({ person, mine = false }) {
+  const name = mine ? "You" : person?.username || "Former member";
+  return (
+    <div className="message-sender-line">
+      <span className="message-sender-avatar" aria-hidden="true">
+        {person?.avatar ? (
+          <img src={person.avatar} alt="" />
+        ) : (
+          name.slice(0, 1).toUpperCase()
+        )}
+      </span>
+      <strong>{name}</strong>
+    </div>
+  );
+}
+
 function ScreenShareTile({ item, callId, userId }) {
   const videoRef = useRef();
   const [pointers, setPointers] = useState([]);
+  const [zoom, setZoom] = useState(1);
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !item.track) return;
@@ -244,7 +292,7 @@ function ScreenShareTile({ item, callId, userId }) {
         .select("user_id,x,y,expires_at")
         .eq("call_id", callId)
         .gt("expires_at", new Date().toISOString());
-      setPointers(data || []);
+      setPointers((data || []).filter((pointer) => pointer.user_id === item.identity));
     };
     load();
     const channel = supabase
@@ -265,9 +313,9 @@ function ScreenShareTile({ item, callId, userId }) {
       clearInterval(timer);
       supabase.removeChannel(channel);
     };
-  }, [callId]);
+  }, [callId, item.identity]);
   async function point(event) {
-    if (!callId) return;
+    if (!callId || !item.local) return;
     const box = event.currentTarget.getBoundingClientRect();
     await supabase.from("call_screen_pointers").upsert(
       {
@@ -287,31 +335,63 @@ function ScreenShareTile({ item, callId, userId }) {
         <span>
           <Monitor /> {item.name} is sharing
         </span>
-        <button
-          title="View shared screen fullscreen"
-          onClick={() => videoRef.current?.requestFullscreen?.()}
-        >
-          <Maximize2 />
-        </button>
+        <span className="call-screen-view-controls">
+          {!item.local && <>
+            <button type="button" title="Zoom out" aria-label="Zoom shared screen out" onClick={() => setZoom((value) => Math.max(1, value - 0.25))}>−</button>
+            <output aria-live="polite">{Math.round(zoom * 100)}%</output>
+            <button type="button" title="Zoom in" aria-label="Zoom shared screen in" onClick={() => setZoom((value) => Math.min(3, value + 0.25))}>+</button>
+            <button type="button" onClick={() => setZoom(1)}>Reset</button>
+          </>}
+          <button
+            type="button"
+            title="View shared screen fullscreen"
+            onClick={() => videoRef.current?.closest(".call-screen-pointer-surface")?.requestFullscreen?.()}
+          >
+            <Maximize2 />
+          </button>
+          {!item.local && document.pictureInPictureEnabled && (
+            <button
+              type="button"
+              title="Keep the shared screen visible while navigating"
+              onClick={() => videoRef.current?.requestPictureInPicture?.()}
+            >
+              Pop out
+            </button>
+          )}
+        </span>
       </header>
       <div
-        className="call-screen-pointer-surface"
-        onPointerDown={point}
-        title="Click to point at this shared screen"
+        className={`call-screen-pointer-surface${zoom > 1 ? " zoomed" : ""}`}
+        onPointerDown={item.local ? point : undefined}
+        title={item.local ? "Click your preview to place the presenter laser pointer" : "Presenter-controlled screen share"}
       >
-        <video ref={videoRef} autoPlay playsInline muted />
-        {pointers.map((pointer) => (
-          <i
-            className="call-screen-pointer"
-            key={pointer.user_id}
-            style={{ left: `${pointer.x * 100}%`, top: `${pointer.y * 100}%` }}
-          >
-            <span />
-          </i>
-        ))}
+        <div className="call-screen-zoom-content" style={{ width: `${zoom * 100}%` }}>
+          <video ref={videoRef} autoPlay playsInline muted />
+          {pointers.map((pointer) => (
+            <i
+              className="call-screen-pointer"
+              key={pointer.user_id}
+              style={{ left: `${pointer.x * 100}%`, top: `${pointer.y * 100}%` }}
+            >
+              <span />
+            </i>
+          ))}
+        </div>
       </div>
     </article>
   );
+}
+
+function CameraTile({ item }) {
+  const videoRef = useRef();
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !item.track) return;
+    item.track.attach(video);
+    video.play().catch(() => {});
+    return () => { item.track.detach(video); video.srcObject = null; };
+  }, [item.track]);
+  return <article className="call-camera-card"><video ref={videoRef} autoPlay playsInline muted={item.local}/><strong>{item.name}{item.local ? " · You" : ""}</strong></article>;
 }
 
 function DeleteMessageDialog({ message, onClose, onDelete }) {
@@ -382,13 +462,20 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
   const [participants, setParticipants] = useState([]);
   const [speaking, setSpeaking] = useState(new Set());
   const [screens, setScreens] = useState([]);
+  const [cameras, setCameras] = useState([]);
+  const [cameraEnabled, setCameraEnabled] = useState(false);
+  const [cameraPreview, setCameraPreview] = useState(false);
+  const [mirrorPreview, setMirrorPreview] = useState(true);
   const [duration, setDuration] = useState("00:00");
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [sources, setSources] = useState(null);
+  const [selectedSource, setSelectedSource] = useState(null);
   const [sourceError, setSourceError] = useState("");
   const [volumes, setVolumes] = useState({});
-  const [inputDevice] = useState(callPreferences.audioInputDeviceId || "");
-  const [outputDevice] = useState(callPreferences.audioOutputDeviceId || "");
+  const [inputDevice, setInputDevice] = useState(callPreferences.audioInputDeviceId || "");
+  const [outputDevice, setOutputDevice] = useState(callPreferences.audioOutputDeviceId || "");
+  const [mediaDevices, setMediaDevices] = useState([]);
+  const durationReminderSentRef = useRef(false);
   const [pushToTalk, setPushToTalk] = useState(
     Boolean(callPreferences.pushToTalkDefault),
   );
@@ -417,6 +504,8 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
   const callRef = useRef();
   const startedAtRef = useRef(0);
   const audioElementsRef = useRef(new Map());
+  const cameraPreviewRef = useRef();
+  const cameraPreviewStreamRef = useRef();
   const mutedBeforeDeafenRef = useRef(false);
 
   useEffect(() => {
@@ -441,7 +530,7 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
   }, []);
 
   const callTitle =
-    conversation.type === "group"
+    conversation.type === "group" || conversation.type === "community"
       ? conversation.name
       : conversation.person?.username || "Crew member";
 
@@ -528,6 +617,49 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
       stream?.getTracks().forEach((track) => track.stop());
     }
   }
+  async function toggleCameraPreview() {
+    if (cameraPreviewStreamRef.current) {
+      cameraPreviewStreamRef.current.getTracks().forEach((track) => track.stop());
+      cameraPreviewStreamRef.current = null;
+      if (cameraPreviewRef.current) cameraPreviewRef.current.srcObject = null;
+      setCameraPreview(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: callPreferences.videoInputDeviceId ? { exact: callPreferences.videoInputDeviceId } : undefined }, audio: false });
+      cameraPreviewStreamRef.current = stream;
+      if (cameraPreviewRef.current) cameraPreviewRef.current.srcObject = stream;
+      setCameraPreview(true);
+    } catch { setStatus("Camera preview could not open. Check camera permission in Settings."); }
+  }
+  useEffect(() => () => cameraPreviewStreamRef.current?.getTracks().forEach((track) => track.stop()), []);
+  useEffect(() => {
+    if (cameraPreview && cameraPreviewRef.current && cameraPreviewStreamRef.current) {
+      cameraPreviewRef.current.srcObject = cameraPreviewStreamRef.current;
+      cameraPreviewRef.current.play().catch(() => {});
+    }
+  }, [cameraPreview]);
+  useEffect(() => {
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        if (disposed) return;
+        setMediaDevices(devices);
+        if (connected && inputDevice && !devices.some((device) => device.kind === "audioinput" && device.deviceId === inputDevice) && callPreferences.autoMicrophoneFallback !== false) {
+          const fallback = devices.find((device) => device.kind === "audioinput");
+          if (fallback) {
+            await roomRef.current?.switchActiveDevice("audioinput", fallback.deviceId);
+            setInputDevice(fallback.deviceId);
+            setStatus(`Microphone disconnected. Switched to ${fallback.label || "an available microphone"}.`);
+          }
+        }
+      } catch { /* Device enumeration can be unavailable before permission. */ }
+    };
+    refresh();
+    navigator.mediaDevices?.addEventListener?.("devicechange", refresh);
+    return () => { disposed = true; navigator.mediaDevices?.removeEventListener?.("devicechange", refresh); };
+  }, [connected, inputDevice, callPreferences.autoMicrophoneFallback]);
 
   useEffect(() => {
     if (!joinRequested) return undefined;
@@ -542,9 +674,12 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
         const blocked = await restrictionMessage(user.id, "calls");
         if (blocked) throw new Error(blocked);
         const isGroup = conversation.type === "group";
-        const contextColumn = isGroup
-          ? "group_conversation_id"
-          : "dm_conversation_id";
+        const isCommunity = conversation.type === "community";
+        const contextColumn = isCommunity
+          ? "community_channel_id"
+          : isGroup
+            ? "group_conversation_id"
+            : "dm_conversation_id";
         const contextId = conversation.id;
         let callId = requestedCallId;
         const { data: existing } = await supabase
@@ -565,8 +700,9 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
               .eq("call_id", existing.call_id);
           const { error } = await supabase.from("active_voice_calls").insert({
             call_id: callId,
-            dm_conversation_id: isGroup ? null : contextId,
+            dm_conversation_id: isGroup || isCommunity ? null : contextId,
             group_conversation_id: isGroup ? contextId : null,
+            community_channel_id: isCommunity ? contextId : null,
             started_by: user.id,
             last_active_at: new Date().toISOString(),
           });
@@ -577,9 +713,11 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
         const { data, error } = await supabase.functions.invoke(
           "livekit-voice-token",
           {
-            body: isGroup
-              ? { groupId: contextId, callId }
-              : { conversationId: contextId, callId },
+            body: isCommunity
+              ? { communityChannelId: contextId, callId }
+              : isGroup
+                ? { groupId: contextId, callId }
+                : { conversationId: contextId, callId },
           },
         );
         if (error || !data?.serverUrl || !data?.participantToken)
@@ -617,6 +755,7 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
                 track: publication.track,
                 name: participantProfile(person, local).username,
                 local,
+                identity: person.identity,
               });
           });
           setScreens(items);
@@ -627,6 +766,16 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
               ),
             ),
           );
+        };
+        const refreshCameras = () => {
+          const items = [];
+          const all = [[room.localParticipant, true], ...Array.from(room.remoteParticipants.values()).map((person) => [person, false])];
+          all.forEach(([person, local]) => {
+            const publication = person.getTrackPublication?.(Track.Source.Camera);
+            if (publication?.track) items.push({ key: `${person.identity}:${publication.trackSid || publication.track.sid}`, track: publication.track, name: participantProfile(person, local).username, local });
+          });
+          setCameras(items);
+          setCameraEnabled(Boolean(room.localParticipant.getTrackPublication?.(Track.Source.Camera)));
         };
         const attachAudio = (track, publication, participant) => {
           if (track.kind !== Track.Kind.Audio) return;
@@ -650,6 +799,7 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
             audioElementsRef.current.delete(key);
           }
           refreshScreens();
+          refreshCameras();
         };
         room
           .on(RoomEvent.ParticipantConnected, () => {
@@ -667,19 +817,23 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
             );
             refresh();
             refreshScreens();
+            refreshCameras();
           })
           .on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
             attachAudio(track, publication, participant);
             refreshScreens();
+            refreshCameras();
             refresh();
           })
           .on(RoomEvent.TrackUnsubscribed, detachTrack)
           .on(RoomEvent.LocalTrackPublished, () => {
             refreshScreens();
+            refreshCameras();
             refresh();
           })
           .on(RoomEvent.LocalTrackUnpublished, () => {
             refreshScreens();
+            refreshCameras();
             refresh();
           })
           .on(RoomEvent.TrackMuted, refresh)
@@ -721,16 +875,19 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
           await room
             .switchActiveDevice("audiooutput", outputDevice)
             .catch(() => {});
-        await room.localParticipant.setMicrophoneEnabled(true, {
-          deviceId: inputDevice || undefined,
-          echoCancellation: callPreferences.echoCancellation !== false,
-          noiseSuppression: callPreferences.noiseSuppression !== false,
-          autoGainControl: callPreferences.autoGainControl !== false,
-        });
+        if (data.canPublish !== false) {
+          await room.localParticipant.setMicrophoneEnabled(true, {
+            deviceId: inputDevice || undefined,
+            echoCancellation: callPreferences.echoCancellation !== false,
+            noiseSuppression: callPreferences.noiseSuppression !== false,
+            autoGainControl: callPreferences.autoGainControl !== false,
+          });
+        }
         if (disposed) return;
         stopRingtone();
         refresh();
         refreshScreens();
+        refreshCameras();
         setConnected(true);
         const refreshCallStatus = () =>
           supabase
@@ -741,9 +898,11 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
             .eq("id", user.id);
         refreshCallStatus();
         setStatus(
-          room.remoteParticipants.size
-            ? "Voice chat connected."
-            : "Connected. Waiting for other crew members…",
+          data.canPublish === false
+            ? "Listening as a stage audience member."
+            : room.remoteParticipants.size
+              ? "Voice chat connected."
+              : "Connected. Waiting for other crew members…",
         );
         playCallEventSound("join");
         startedAtRef.current = Date.now();
@@ -759,6 +918,12 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
               ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`
               : `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`,
           );
+          const reminderMinutes = Number(callPreferences.callDurationReminderMinutes) || 0;
+          if (!durationReminderSentRef.current && reminderMinutes > 0 && seconds >= reminderMinutes * 60) {
+            durationReminderSentRef.current = true;
+            setStatus(`Call time reminder: you have been connected for ${reminderMinutes} minutes.`);
+            playCallTone("toggle");
+          }
         }, 1000);
         heartbeat = setInterval(() => {
           supabase
@@ -767,7 +932,7 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
             .eq("call_id", callId);
           refreshCallStatus();
         }, 15000);
-        if (!fresh) {
+        if (!fresh && !isCommunity) {
           const recipients = isGroup
             ? (conversation.members || [])
                 .map((member) => member.id)
@@ -814,6 +979,13 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
           .from("call_participant_controls")
           .delete()
           .eq("call_id", callRef.current)
+          .eq("user_id", user.id)
+          .then(() => {});
+      if (conversation.type === "community")
+        supabase
+          .from("community_voice_participants")
+          .delete()
+          .eq("channel_id", conversation.id)
           .eq("user_id", user.id)
           .then(() => {});
       audioElementsRef.current.forEach((element) => element.remove());
@@ -922,6 +1094,7 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
         }
       }
       setSources(null);
+      setSelectedSource(null);
       setSharing(true);
       setStatus("Your screen is being shared.");
       playCallTone("share");
@@ -941,6 +1114,8 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
       try {
         await roomRef.current.localParticipant.setScreenShareEnabled(false);
         setSharing(false);
+        setScreens((current) => current.filter((item) => !item.local));
+        setSources(null);
         setStatus("Voice chat connected.");
         playCallTone("toggle");
       } finally {
@@ -951,13 +1126,59 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
     try {
       setBusyControl("sources");
       const available = await window.desktop?.screenShare?.listSources();
-      if (available?.length) setSources(available);
+      if (available?.length) { setSources(available); setSelectedSource(null); }
       else await beginShare();
     } catch {
       setStatus("No screens or windows are available to share.");
     } finally {
       setBusyControl("");
     }
+  }
+  async function toggleCamera() {
+    if (!roomRef.current || busyControl) return;
+    setBusyControl("camera");
+    try {
+      const next = !cameraEnabled;
+      await roomRef.current.localParticipant.setCameraEnabled(next, { deviceId: callPreferences.videoInputDeviceId || undefined });
+      setCameraEnabled(next);
+      setStatus(next ? "Your camera is on." : "Your camera is off.");
+    } catch { setStatus("Your camera could not be changed. Check its permission."); }
+    finally { setBusyControl(""); }
+  }
+  async function switchCallDevice(kind, value) {
+    try {
+      await roomRef.current?.switchActiveDevice(kind, value || "default");
+      if (kind === "audioinput") setInputDevice(value);
+      if (kind === "audiooutput") {
+        setOutputDevice(value);
+        audioElementsRef.current.forEach((element) => element.setSinkId?.(value || "default").catch(() => {}));
+      }
+      setStatus(`${kind === "audioinput" ? "Microphone" : "Speakers"} changed without leaving the call.`);
+    } catch { setStatus(`${kind === "audioinput" ? "Microphone" : "Speakers"} could not be changed.`); }
+  }
+  async function notifyCallRecipients(kind = "invite") {
+    const isGroup = conversation.type === "group";
+    const recipients = isGroup
+      ? (conversation.members || []).map((member) => member.id).filter((id) => id && id !== user.id)
+      : [conversation.person?.id].filter(Boolean);
+    if (!recipients.length) return setStatus("No other crew members are available to invite.");
+    setBusyControl(kind);
+    try {
+      const callId = activeCallId || callRef.current;
+      await Promise.allSettled(recipients.map(async (targetUserId) => {
+        const permission = await supabase.rpc("can_interact_with", { target_user: targetUserId, interaction_type: "call" });
+        if (permission.error || permission.data !== true) return;
+        return supabase.rpc("create_notification", {
+          target_user_id: targetUserId,
+          notification_type: "voice_call",
+          notification_title: kind === "redial" ? "Voice call redial" : "Voice call invitation",
+          notification_message: `${conversation.meName || "A crew member"} invited you to join the call.`,
+          notification_link: `Conversation.html?${isGroup ? "group" : "id"}=${encodeURIComponent(conversation.id)}&call=${encodeURIComponent(callId || "")}`,
+        });
+      }));
+      setStatus(kind === "redial" ? "Redial sent." : "Call invitation sent.");
+    } catch { setStatus("The call invitation could not be sent."); }
+    finally { setBusyControl(""); }
   }
 
   async function changeVolume(participantId, value) {
@@ -1080,6 +1301,48 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
     return () => supabase.removeChannel(channel);
   }, [activeCallId, user.id]);
 
+  useEffect(() => {
+    if (
+      conversation.type !== "community" ||
+      conversation.channelKind !== "stage" ||
+      conversation.canPublish !== false
+    )
+      return undefined;
+    const checkGrant = async () => {
+      const { data } = await supabase
+        .from("community_stage_speaker_grants")
+        .select("user_id")
+        .eq("channel_id", conversation.id)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (data)
+        setStatus(
+          "Speaker access granted. Leave and rejoin this stage to turn on your microphone.",
+        );
+    };
+    checkGrant();
+    const channel = supabase
+      .channel(`stage-speaker-grant-${conversation.id}-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "community_stage_speaker_grants",
+          filter: `channel_id=eq.${conversation.id}`,
+        },
+        checkGrant,
+      )
+      .subscribe();
+    return () => supabase.removeChannel(channel);
+  }, [
+    conversation.type,
+    conversation.channelKind,
+    conversation.canPublish,
+    conversation.id,
+    user.id,
+  ]);
+
   async function toggleSpeakerQueue() {
     if (queuedToSpeak)
       await supabase
@@ -1098,6 +1361,18 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
         position: Number(count || 0) + 1,
       });
     }
+    if (
+      conversation.type === "community" &&
+      conversation.channelKind === "stage" &&
+      conversation.canPublish === false
+    )
+      await supabase
+        .from("community_voice_participants")
+        .update({
+          requested_to_speak_at: queuedToSpeak ? null : new Date().toISOString(),
+        })
+        .eq("channel_id", conversation.id)
+        .eq("user_id", user.id);
   }
 
   async function updateCallControl(changes) {
@@ -1213,6 +1488,19 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
               </span>
             </div>
           </div>
+          <div className="call-camera-preview">
+            {cameraPreview && (
+              <video
+                ref={cameraPreviewRef}
+                autoPlay
+                playsInline
+                muted
+                style={{ transform: mirrorPreview ? "scaleX(-1)" : "none" }}
+              />
+            )}
+            {!cameraPreview && <p>Camera preview is off. Nothing is being transmitted.</p>}
+            <div><button type="button" className="button secondary" onClick={toggleCameraPreview}>{cameraPreview ? <VideoOff /> : <Video />} {cameraPreview ? "Close preview" : "Preview camera"}</button>{cameraPreview && <label className="check-field"><input type="checkbox" checked={mirrorPreview} onChange={(event) => setMirrorPreview(event.target.checked)}/><span>Mirror my preview</span></label>}</div>
+          </div>
           <div className="call-processing-summary">
             <span>
               Noise suppression{" "}
@@ -1257,7 +1545,13 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
         <header className="call-header">
           <div>
             <span className="eyebrow">
-              {conversation.type === "group" ? "Group" : "Private"} voice
+              {conversation.type === "community"
+                ? conversation.channelKind === "stage"
+                  ? "Community stage"
+                  : "Community room"
+                : conversation.type === "group"
+                  ? "Group"
+                  : "Private"} voice
               channel
             </span>
             <h2>{callTitle}</h2>
@@ -1302,6 +1596,8 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
               <small>Hold {pushToTalkLabel}</small>
             </label>
             <small>Audio devices can be changed in Settings.</small>
+            <label className="call-device-select"><span>Microphone</span><select value={inputDevice} onChange={(event) => switchCallDevice("audioinput", event.target.value)}><option value="">System default</option>{mediaDevices.filter((device) => device.kind === "audioinput").map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}</select></label>
+            <label className="call-device-select"><span>Speakers</span><select value={outputDevice} onChange={(event) => switchCallDevice("audiooutput", event.target.value)}><option value="">System default</option>{mediaDevices.filter((device) => device.kind === "audiooutput").map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Speaker ${index + 1}`}</option>)}</select></label>
           </section>
         )}
 
@@ -1317,6 +1613,7 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
             ))}
           </div>
         )}
+        {cameras.length > 0 && <div className="call-camera-grid">{cameras.map((item) => <CameraTile item={item} key={item.key}/>)}</div>}
 
         <div className="call-participants">
           {participants.map((participant, index) => {
@@ -1472,16 +1769,42 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
           </button>
           <button
             className={muted ? "call-button active" : "call-button"}
-            disabled={!connected || Boolean(busyControl) || pushToTalk}
+            disabled={
+              !connected ||
+              Boolean(busyControl) ||
+              pushToTalk ||
+              conversation.canPublish === false
+            }
             onClick={toggleMic}
-            title={muted ? "Unmute microphone" : "Mute microphone"}
+            title={
+              conversation.canPublish === false
+                ? "Stage audience members listen until a moderator grants speaker access"
+                : muted
+                  ? "Unmute microphone"
+                  : "Mute microphone"
+            }
           >
             {muted ? <MicOff /> : <Mic />}
             <span>{muted ? "Unmute" : "Mute"}</span>
           </button>
           <button
+            className={cameraEnabled ? "call-button active" : "call-button"}
+            disabled={!connected || Boolean(busyControl) || conversation.canPublish === false}
+            onClick={toggleCamera}
+            title={cameraEnabled ? "Turn camera off" : "Turn camera on"}
+          >
+            {cameraEnabled ? <Video /> : <VideoOff />}
+            <span>{cameraEnabled ? "Camera off" : "Camera on"}</span>
+          </button>
+          <button className="call-button" disabled={!connected || Boolean(busyControl)} onClick={() => notifyCallRecipients("invite")} title="Invite conversation members"><UserPlus /><span>Invite member</span></button>
+          <button className="call-button" disabled={!connected || Boolean(busyControl)} onClick={() => notifyCallRecipients("redial")} title="Ring conversation members again"><PhoneCall /><span>Redial</span></button>
+          <button
             className={sharing ? "call-button sharing" : "call-button"}
-            disabled={!connected || Boolean(busyControl)}
+            disabled={
+              !connected ||
+              Boolean(busyControl) ||
+              conversation.canPublish === false
+            }
             onClick={toggleShare}
             title={sharing ? "Stop sharing" : "Share a screen or window"}
           >
@@ -1522,11 +1845,13 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
             {sourceError && (
               <div className="inline-message error">{sourceError}</div>
             )}
+            {selectedSource && <section className="call-source-confirm"><div className="call-source-boundary"><img src={selectedSource.thumbnail} alt={`Preview of ${selectedSource.name}`}/><span>Only this {selectedSource.kind === "screen" ? "screen" : "window"} will be shared</span></div><div><strong>{selectedSource.name}</strong><p>{selectedSource.display ? `${selectedSource.display.width} × ${selectedSource.display.height}` : "Window preview"}{selectedSource.display && selectedSource.display.width < 1280 ? " · Text may be difficult for viewers to read at this resolution." : ""}</p><button type="button" className="button primary" disabled={busyControl === "share"} onClick={() => beginShare(selectedSource.id)}>Start sharing this {selectedSource.kind}</button></div></section>}
             <div className="call-source-grid">
               {sources.map((source) => (
                 <button
                   key={source.id}
-                  onClick={() => beginShare(source.id)}
+                  className={selectedSource?.id === source.id ? "selected" : ""}
+                  onClick={() => setSelectedSource(source)}
                   disabled={busyControl === "share"}
                 >
                   <span className="call-source-preview">
@@ -1693,13 +2018,20 @@ function DirectMessagesPage({
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
   const [archives, setArchives] = useState([]);
+  const [recentConversationIds, setRecentConversationIds] = useState([]);
   const [showArchived, setShowArchived] = useState(false);
   const [, setReadRevision] = useState(0);
   const [replying, setReplying] = useState(null);
   const [deleting, setDeleting] = useState(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedMessageIds, setSelectedMessageIds] = useState([]);
   const [slowUntil, setSlowUntil] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const dmBurstRef = useRef(new Map());
+  useEffect(() => {
+    setSelectionMode(false);
+    setSelectedMessageIds([]);
+  }, [selected?.id]);
   useEffect(() => {
     if (!notice) return;
     window.dispatchEvent(
@@ -1727,16 +2059,18 @@ function DirectMessagesPage({
   }, []);
   async function loadAll() {
     try {
-      const [items, pending, savedArchives] = await Promise.all([
+      const [items, pending, savedArchives, recentIds] = await Promise.all([
         getConversations(user.id),
         getMessageRequests(user.id),
         getConversationArchives(user.id),
+        getRecentConversationIds(user.id, "dm"),
       ]);
       setConversations(items);
       setRequests(pending);
       setArchives(
         savedArchives.filter((item) => item.conversation_kind === "dm"),
       );
+      setRecentConversationIds(recentIds);
       setSelected((current) =>
         current
           ? items.find((x) => x.id === current.id) || items[0] || null
@@ -1843,6 +2177,16 @@ function DirectMessagesPage({
       setMessages([]);
       return;
     }
+    saveConversationPreference(user.id, "dm", selected.id, {
+      recently_viewed_at: new Date().toISOString(),
+    })
+      .then(() =>
+        setRecentConversationIds((current) => [
+          selected.id,
+          ...current.filter((id) => id !== selected.id),
+        ].slice(0, 5)),
+      )
+      .catch(() => {});
     let live = true;
     markConversationRead(selected.id, false, selected.updated_at);
     getMessages(selected.id)
@@ -1898,6 +2242,13 @@ function DirectMessagesPage({
         x.person?.username?.toLowerCase().includes(query.toLowerCase()),
     );
   }, [conversations, query, archives, showArchived]);
+  const recentConversations = useMemo(
+    () =>
+      recentConversationIds
+        .map((id) => conversations.find((item) => item.id === id))
+        .filter(Boolean),
+    [recentConversationIds, conversations],
+  );
   useEffect(() => {
     if (selected && !visible.some((item) => item.id === selected.id))
       setSelected(visible[0] || null);
@@ -1950,7 +2301,7 @@ function DirectMessagesPage({
   async function send(e, delivery = {}) {
     e.preventDefault();
     const input = e.currentTarget.elements.message;
-    const content = input.value.trim();
+    const content = String(delivery.content || input?.value || "").trim();
     if (!content || !selected) return;
     const burst = dmBurstRef.current.get(selected.id);
     if ((burst?.blockedUntil || 0) > Date.now()) {
@@ -2025,6 +2376,7 @@ function DirectMessagesPage({
             conversationId: selected.id,
             file: attachment.file,
             durationSeconds: attachment.durationSeconds,
+            isSpoiler: attachment.isSpoiler,
             onProgress: (progress) =>
               delivery.onProgress?.(attachment.uploadId, progress),
           }),
@@ -2180,6 +2532,28 @@ function DirectMessagesPage({
       )}
       <div className="messages-layout">
         <aside className="panel conversation-list">
+          {recentConversations.length > 0 && !query && !showArchived && (
+            <nav
+              className="recent-conversations-ribbon"
+              aria-label="Recently viewed conversations"
+            >
+              <span><History /> Recent</span>
+              <div>
+                {recentConversations.map((item) => (
+                  <button
+                    type="button"
+                    key={`recent-dm-${item.id}`}
+                    className={selected?.id === item.id ? "active" : ""}
+                    onClick={() => setSelected(item)}
+                    title={item.person?.username || "Crew member"}
+                  >
+                    <Avatar profile={item.person} size={28} />
+                    <span>{item.person?.username || "Crew member"}</span>
+                  </button>
+                ))}
+              </div>
+            </nav>
+          )}
           <div className="conversation-search">
             <Search />
             <input
@@ -2250,6 +2624,19 @@ function DirectMessagesPage({
                 </div>
                 <div className="chat-header-actions">
                   <button
+                    className={`icon-button ${selectionMode ? "active" : ""}`}
+                    type="button"
+                    title={selectionMode ? "Cancel message selection" : "Select messages"}
+                    aria-label={selectionMode ? "Cancel message selection" : "Select messages"}
+                    aria-pressed={selectionMode}
+                    onClick={() => {
+                      setSelectionMode((value) => !value);
+                      setSelectedMessageIds([]);
+                    }}
+                  >
+                    <ListChecks />
+                  </button>
+                  <button
                     className="icon-button"
                     title={
                       isMuted(selected.id, false)
@@ -2309,6 +2696,71 @@ function DirectMessagesPage({
                   pins={conversationFeatures.pins}
                   onChanged={reloadConversationFeatures}
                 />
+                <div className={`message-bulk-toolbar ${selectionMode ? "active" : ""}`}>
+                  <button
+                    type="button"
+                    className={selectionMode ? "active" : ""}
+                    onClick={() => {
+                      setSelectionMode((value) => !value);
+                      setSelectedMessageIds([]);
+                    }}
+                  >
+                    {selectionMode ? "Cancel selection" : "Select messages"}
+                  </button>
+                  {selectionMode && selectedMessageIds.length > 0 && (
+                    <>
+                      <span>{selectedMessageIds.length} selected</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const text = messages
+                            .filter((item) => selectedMessageIds.includes(item.id))
+                            .map((item) => item.content)
+                            .join("\n\n");
+                          await navigator.clipboard.writeText(text);
+                          setNotice("Selected messages copied.");
+                        }}
+                      >
+                        Copy
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={
+                          !messages.some(
+                            (item) =>
+                              selectedMessageIds.includes(item.id) &&
+                              item.sender_id === user.id,
+                          )
+                        }
+                        onClick={async () => {
+                          const mine = messages.filter(
+                            (item) =>
+                              selectedMessageIds.includes(item.id) &&
+                              item.sender_id === user.id,
+                          );
+                          if (
+                            !mine.length ||
+                            !(await confirmInApp(
+                              `Delete ${mine.length} selected message${mine.length === 1 ? "" : "s"} you sent?`,
+                              {
+                                title: "Delete selected messages?",
+                                confirmLabel: "Delete messages",
+                                danger: true,
+                              },
+                            ))
+                          )
+                            return;
+                          await Promise.all(mine.map((item) => remove(item)));
+                          setSelectedMessageIds([]);
+                          setSelectionMode(false);
+                        }}
+                      >
+                        Delete mine
+                      </button>
+                    </>
+                  )}
+                </div>
                 {messages.map((item, index) => {
                   const quoted = item.reply_to_id
                     ? byId[item.reply_to_id]
@@ -2337,6 +2789,28 @@ function DirectMessagesPage({
                         }
                         tabIndex={0}
                       >
+                        {selectionMode && (
+                          <label className="message-select-control">
+                            <input
+                              type="checkbox"
+                              checked={selectedMessageIds.includes(item.id)}
+                              onChange={(event) =>
+                                setSelectedMessageIds((current) =>
+                                  event.target.checked
+                                    ? [...current, item.id]
+                                    : current.filter((id) => id !== item.id),
+                                )
+                              }
+                            />
+                            <span className="sr-only">Select this message</span>
+                          </label>
+                        )}
+                        <MessageSenderLine
+                          person={
+                            item.sender_id === user.id ? profile : selected.person
+                          }
+                          mine={item.sender_id === user.id}
+                        />
                         <MessageReplyQuote
                           message={item}
                           messages={messages}
@@ -2359,13 +2833,13 @@ function DirectMessagesPage({
                           )) && (
                           <>
                             <p>
-                              <FormattedMessage
+                              <OnDemandTranslation
+                                text={item.content}
                                 mentions={unreadNavigation.mentions.filter(
                                   (mention) => mention.message_id === item.id,
                                 )}
-                              >
-                                {item.content}
-                              </FormattedMessage>
+                                onNotice={setNotice}
+                              />
                             </p>
                             <InternalLinkPreviews
                               content={item.content}
@@ -2380,10 +2854,10 @@ function DirectMessagesPage({
                         )}
                         <div className="message-footer">
                           <time>
-                            {new Date(item.created_at).toLocaleTimeString([], {
-                              hour: "numeric",
-                              minute: "2-digit",
-                            })}
+                            {formatMessageTimestamp(
+                              item.created_at,
+                              conversationFeatures.preferences?.timestamp_style,
+                            )}
                             {item.expires_at
                               ? ` · expires ${new Date(item.expires_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
                               : ""}
@@ -3383,12 +3857,19 @@ function GroupMessagesPage({
   const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
   const [archives, setArchives] = useState([]);
+  const [recentGroupIds, setRecentGroupIds] = useState([]);
   const [showArchived, setShowArchived] = useState(false);
   const [, setReadRevision] = useState(0);
   const [replying, setReplying] = useState(null);
   const [deleting, setDeleting] = useState(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedMessageIds, setSelectedMessageIds] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const endRef = useRef();
+  useEffect(() => {
+    setSelectionMode(false);
+    setSelectedMessageIds([]);
+  }, [selected?.id]);
   useEffect(() => {
     if (!notice) return;
     window.dispatchEvent(
@@ -3413,16 +3894,18 @@ function GroupMessagesPage({
   }, [route?.group, groups.length]);
   async function loadGroups(targetId) {
     try {
-      const [rows, pendingInvites, savedArchives] = await Promise.all([
+      const [rows, pendingInvites, savedArchives, recentIds] = await Promise.all([
         getGroupConversations(user.id),
         getPendingGroupInvites(),
         getConversationArchives(user.id),
+        getRecentConversationIds(user.id, "group"),
       ]);
       setGroups(rows);
       setInvites(pendingInvites || []);
       setArchives(
         savedArchives.filter((item) => item.conversation_kind === "group"),
       );
+      setRecentGroupIds(recentIds);
       setSelected(
         (current) =>
           rows.find((item) => item.id === (targetId || current?.id)) ||
@@ -3464,6 +3947,16 @@ function GroupMessagesPage({
       setMessages([]);
       return;
     }
+    saveConversationPreference(user.id, "group", selected.id, {
+      recently_viewed_at: new Date().toISOString(),
+    })
+      .then(() =>
+        setRecentGroupIds((current) => [
+          selected.id,
+          ...current.filter((id) => id !== selected.id),
+        ].slice(0, 5)),
+      )
+      .catch(() => {});
     let live = true;
     markConversationRead(selected.id, true, selected.updated_at);
     Promise.all([getGroupDetails(selected.id), getGroupMessages(selected.id)])
@@ -3579,6 +4072,9 @@ function GroupMessagesPage({
       item.name?.toLowerCase().includes(query.toLowerCase())
     );
   });
+  const recentGroups = recentGroupIds
+    .map((id) => groups.find((item) => item.id === id))
+    .filter(Boolean);
   useEffect(() => {
     if (selected && !visible.some((item) => item.id === selected.id))
       setSelected(visible[0] || null);
@@ -3591,7 +4087,7 @@ function GroupMessagesPage({
   async function send(event, delivery = {}) {
     event.preventDefault();
     const input = event.currentTarget.elements.message;
-    const content = input.value.trim();
+    const content = String(delivery.content || input?.value || "").trim();
     if (!content || !selected) return;
     try {
       const blocked = await restrictionMessage(user.id, "messaging");
@@ -3662,6 +4158,7 @@ function GroupMessagesPage({
             conversationId: selected.id,
             file: attachment.file,
             durationSeconds: attachment.durationSeconds,
+            isSpoiler: attachment.isSpoiler,
             onProgress: (progress) =>
               delivery.onProgress?.(attachment.uploadId, progress),
           }),
@@ -3920,6 +4417,34 @@ function GroupMessagesPage({
       )}
       <div className="messages-layout group-messages-layout">
         <aside className="panel conversation-list">
+          {recentGroups.length > 0 && !query && !showArchived && (
+            <nav
+              className="recent-conversations-ribbon"
+              aria-label="Recently viewed group conversations"
+            >
+              <span><History /> Recent</span>
+              <div>
+                {recentGroups.map((group) => (
+                  <button
+                    type="button"
+                    key={`recent-group-${group.id}`}
+                    className={selected?.id === group.id ? "active" : ""}
+                    onClick={() => setSelected(group)}
+                    title={group.name}
+                  >
+                    <Avatar
+                      profile={{
+                        avatar: group.avatar_url,
+                        username: group.name,
+                      }}
+                      size={28}
+                    />
+                    <span>{group.name}</span>
+                  </button>
+                ))}
+              </div>
+            </nav>
+          )}
           <div className="conversation-search">
             <Search />
             <input
@@ -3979,6 +4504,19 @@ function GroupMessagesPage({
                   </div>
                 </div>
                 <div className="group-chat-actions">
+                  <button
+                    className={`icon-button ${selectionMode ? "active" : ""}`}
+                    type="button"
+                    title={selectionMode ? "Cancel message selection" : "Select messages"}
+                    aria-label={selectionMode ? "Cancel message selection" : "Select messages"}
+                    aria-pressed={selectionMode}
+                    onClick={() => {
+                      setSelectionMode((value) => !value);
+                      setSelectedMessageIds([]);
+                    }}
+                  >
+                    <ListChecks />
+                  </button>
                   <button
                     className="icon-button"
                     title={
@@ -4054,6 +4592,71 @@ function GroupMessagesPage({
                   }
                   onChanged={reloadConversationFeatures}
                 />
+                <div className={`message-bulk-toolbar ${selectionMode ? "active" : ""}`}>
+                  <button
+                    type="button"
+                    className={selectionMode ? "active" : ""}
+                    onClick={() => {
+                      setSelectionMode((value) => !value);
+                      setSelectedMessageIds([]);
+                    }}
+                  >
+                    {selectionMode ? "Cancel selection" : "Select messages"}
+                  </button>
+                  {selectionMode && selectedMessageIds.length > 0 && (
+                    <>
+                      <span>{selectedMessageIds.length} selected</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const text = messages
+                            .filter((item) => selectedMessageIds.includes(item.id))
+                            .map((item) => item.content)
+                            .join("\n\n");
+                          await navigator.clipboard.writeText(text);
+                          setNotice("Selected messages copied.");
+                        }}
+                      >
+                        Copy
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={
+                          !messages.some(
+                            (item) =>
+                              selectedMessageIds.includes(item.id) &&
+                              item.sender_id === user.id,
+                          )
+                        }
+                        onClick={async () => {
+                          const mine = messages.filter(
+                            (item) =>
+                              selectedMessageIds.includes(item.id) &&
+                              item.sender_id === user.id,
+                          );
+                          if (
+                            !mine.length ||
+                            !(await confirmInApp(
+                              `Delete ${mine.length} selected message${mine.length === 1 ? "" : "s"} you sent?`,
+                              {
+                                title: "Delete selected messages?",
+                                confirmLabel: "Delete messages",
+                                danger: true,
+                              },
+                            ))
+                          )
+                            return;
+                          await Promise.all(mine.map((item) => remove(item)));
+                          setSelectedMessageIds([]);
+                          setSelectionMode(false);
+                        }}
+                      >
+                        Delete mine
+                      </button>
+                    </>
+                  )}
+                </div>
                 {messages.map((item, index) => {
                   const sender = profiles[item.sender_id];
                   const quoted = item.reply_to_id
@@ -4086,11 +4689,26 @@ function GroupMessagesPage({
                         }
                         tabIndex={0}
                       >
-                        {item.sender_id !== user.id && (
-                          <small className="message-author">
-                            {sender?.username || "Former member"}
-                          </small>
+                        {selectionMode && (
+                          <label className="message-select-control">
+                            <input
+                              type="checkbox"
+                              checked={selectedMessageIds.includes(item.id)}
+                              onChange={(event) =>
+                                setSelectedMessageIds((current) =>
+                                  event.target.checked
+                                    ? [...current, item.id]
+                                    : current.filter((id) => id !== item.id),
+                                )
+                              }
+                            />
+                            <span className="sr-only">Select this message</span>
+                          </label>
                         )}
+                        <MessageSenderLine
+                          person={sender}
+                          mine={item.sender_id === user.id}
+                        />
                         <MessageReplyQuote
                           message={item}
                           messages={messages}
@@ -4121,13 +4739,13 @@ function GroupMessagesPage({
                           ) ? (
                           <>
                             <p>
-                              <FormattedMessage
+                              <OnDemandTranslation
+                                text={item.content}
                                 mentions={unreadNavigation.mentions.filter(
                                   (mention) => mention.message_id === item.id,
                                 )}
-                              >
-                                {item.content}
-                              </FormattedMessage>
+                                onNotice={setNotice}
+                              />
                             </p>
                             <InternalLinkPreviews
                               content={item.content}
@@ -4142,10 +4760,10 @@ function GroupMessagesPage({
                         ) : null}
                         <div className="message-footer">
                           <time>
-                            {new Date(item.created_at).toLocaleTimeString([], {
-                              hour: "numeric",
-                              minute: "2-digit",
-                            })}
+                            {formatMessageTimestamp(
+                              item.created_at,
+                              conversationFeatures.preferences?.timestamp_style,
+                            )}
                             {item.edited_at ? " · Edited" : ""}
                             {item.expires_at
                               ? ` · expires ${new Date(item.expires_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`

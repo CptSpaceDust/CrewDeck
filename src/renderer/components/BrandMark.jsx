@@ -1,4 +1,4 @@
-import crewDeckIcon from "../assets/crewdeck-icon.png";
+import crewDeckIcon from "../assets/crewdeck-icon-v3.png";
 
 export default function BrandMark({ className = "" }) {
   return (

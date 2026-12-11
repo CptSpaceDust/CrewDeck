@@ -32,7 +32,6 @@ export async function searchCrewDeck(rawQuery, { limit = 12, offset = 0 } = {}) 
     return builder.range(offset, offset + limit - 1);
   };
   const searches = [
-    ["people", date(highlightQuery(query, "username")(supabase.from("profiles").select("id,username,bio,avatar,updated_at")).order("username"), "updated_at")],
     ["dm", date(highlightQuery(query)(supabase.from("dm_messages").select("id,conversation_id,sender_id,content,created_at,reply_to_id")).order("created_at", { ascending:false }))],
     ["group-message", date(highlightQuery(query)(supabase.from("group_messages").select("id,group_id,sender_id,content,created_at,reply_to_id")).order("created_at", { ascending:false }))],
     ["attachments", date(highlightQuery(query, "file_name")(supabase.from("message_attachments").select("id,conversation_kind,conversation_id,message_id,file_name,mime_type,created_at")).order("created_at", { ascending:false }))],
@@ -42,7 +41,7 @@ export async function searchCrewDeck(rawQuery, { limit = 12, offset = 0 } = {}) 
     ["decisions", date(highlightQuery(query, "decision_text")(supabase.from("group_decisions").select("id,group_id,decision_text,poll_question,created_at")).order("created_at", { ascending:false }))],
     ["community", date(highlightQuery(query, "title")(supabase.from("community_board_posts").select("id,board_kind,title,body,status,created_at").is("archived_at", null)).order("created_at", { ascending:false }))],
     ["groups", date(highlightQuery(query, "name")(supabase.from("group_conversations").select("id,name,description,created_at")).order("created_at", { ascending:false }))],
-    ["announcements", date(highlightQuery(query, "title")(supabase.from("community_announcements").select("id,title,body,publish_at,created_at").lte("publish_at", new Date().toISOString())).order("publish_at", { ascending:false }))],
+    ["announcements", date(highlightQuery(query, "title")(supabase.from("community_announcements").select("id,title,body,publish_at,created_at").is("cancelled_at", null).lte("publish_at", new Date().toISOString())).order("publish_at", { ascending:false }))],
   ];
   const settled = await Promise.allSettled(searches.map(([, request]) => request));
   const rows = [];
@@ -53,8 +52,7 @@ export async function searchCrewDeck(rawQuery, { limit = 12, offset = 0 } = {}) 
       if (query.filters["has"]?.includes("file") && type !== "attachments") continue;
       if (query.filters["has"]?.includes("poll") && type !== "polls") continue;
       if (query.filters["in"]?.length && !query.filters["in"].some((value) => type.includes(value.toLowerCase()))) continue;
-      if (type === "people") rows.push(result(type,item.id,item.username,item.bio || "Crew profile",`Profile.html?id=${item.id}`,item.updated_at,"Crew Directory"));
-      else if (type === "dm") rows.push(result(type,item.id,"Direct message",item.content,`Conversation.html?id=${item.conversation_id}&message=${item.id}`,item.created_at,"Messages",{ senderId:item.sender_id }));
+      if (type === "dm") rows.push(result(type,item.id,"Direct message",item.content,`Conversation.html?id=${item.conversation_id}&message=${item.id}`,item.created_at,"Messages",{ senderId:item.sender_id }));
       else if (type === "group-message") rows.push(result(type,item.id,"Group message",item.content,`Conversation.html?group=${item.group_id}&message=${item.id}`,item.created_at,"Group Messages",{ senderId:item.sender_id }));
       else if (type === "attachments") rows.push(result(type,item.id,item.file_name,item.mime_type,`Conversation.html?${item.conversation_kind === "group" ? "group" : "id"}=${item.conversation_id}&message=${item.message_id}`,item.created_at,"Shared Files"));
       else if (type === "meetups") rows.push(result(type,item.id,item.event_title || "Crew meetup",`${item.meetup_date || ""} · ${item.status || ""}`,`MyMeetups.html?meetup=${item.id}`,item.created_at,"Meetups"));

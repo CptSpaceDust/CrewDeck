@@ -3,18 +3,15 @@ import {
   CalendarCheck,
   CalendarDays,
   Gauge,
-  Lightbulb,
   LockKeyhole,
   LogOut,
   ScrollText,
   Settings,
   Sparkles,
-  UserRound,
-  Users,
   UserPlus,
-  Bug,
   HandHelping,
   Heart,
+  Orbit,
 } from "lucide-react";
 import { Avatar } from "./ui";
 import BrandMark from "./BrandMark";
@@ -23,15 +20,12 @@ const groups = [
   {
     label: "Community",
     items: [
+      ["communities", "Communities", Orbit],
       ["guidelines", "Guidelines", ScrollText],
-      ["crew", "Crew Directory", UserRound],
       ["friends", "Friends", UserPlus],
       ["introductions", "Introductions", Sparkles],
-      ["collabs", "Collab Board", Users],
-      ["ideas", "Ideas Board", Lightbulb],
       ["birthdays", "Birthdays", Cake],
       ["help-requests", "Help Board", HandHelping],
-      ["bug-reports", "Bug Reports", Bug],
     ],
   },
   {

@@ -24,6 +24,15 @@ test("desktop voice calls include screen sharing and full room controls", () => 
   assert.match(page, /RoomEvent\.ActiveSpeakersChanged/);
   assert.match(page, /RoomEvent\.AudioPlaybackStatusChanged/);
   assert.match(page, /ScreenShareTile/);
+  assert.match(page, /CameraTile/);
+  assert.match(page, /setCameraEnabled/);
+  assert.match(page, /Camera preview is off\. Nothing is being transmitted/);
+  assert.match(page, /Invite member/);
+  assert.match(page, /Redial/);
+  assert.match(page, /Presenter-controlled screen share/);
+  assert.match(page, /Start sharing this/);
+  assert.match(page, /Only this/);
+  assert.match(main, /screen\.getAllDisplays/);
   assert.match(page, /playCallEventSound\("join"\)/);
   assert.match(page, /playCallEventSound\("leave"\)/);
   assert.match(page, /switchActiveDevice/);

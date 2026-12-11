@@ -30,6 +30,7 @@ import {
   getMeetups,
   getProfiles,
   getSupporters,
+  getSupporterEntitlements,
   manageSupportSubscription,
   restrictionMessage,
   saveIntroduction,
@@ -56,11 +57,28 @@ import { confirmInApp, promptInApp } from "../components/InAppDialog";
 import { CommunityBoardWorkspace } from "../components/CommunityBoardWorkspace";
 import { useFormDraft } from "../lib/formDrafts";
 import { supabase } from "../lib/supabase";
+import { supporterRecognition } from "../lib/supporterRecognition.mjs";
 
 const captain = (profile) =>
   String(profile?.rank || "")
     .trim()
     .toLowerCase() === "captain";
+
+function profileBadges(profile) {
+  let badges = [];
+  if (Array.isArray(profile?.badges)) badges = profile.badges;
+  else if (typeof profile?.badges === "string") {
+    try {
+      const parsed = JSON.parse(profile.badges);
+      badges = Array.isArray(parsed) ? parsed : profile.badges.split(",");
+    } catch {
+      badges = profile.badges.split(",");
+    }
+  }
+  badges = badges.map((badge) => String(badge).trim()).filter(Boolean);
+  badges.push(...supporterRecognition(profile));
+  return [...new Set(badges)];
+}
 
 function useBlockedIds(userId) {
   const [blockedIds, setBlockedIds] = useState(new Set());
@@ -1180,29 +1198,42 @@ export function MeetupsPage({ user, profile }) {
 
 export function SupportPage({ profile, onUpdated }) {
   const { data, loading, reload } = useLoader(getSupporters, []);
+  const { data: entitlement, reload: reloadEntitlement } = useLoader(getSupporterEntitlements, []);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const current = profile.support_active
-    ? String(profile.support_tier || "").toLowerCase()
+    ? String(entitlement?.tier || profile.support_tier || "").toLowerCase()
     : null;
   const tiers = [
     {
       id: "cadet",
       name: "Cadet",
       price: "$2.99",
-      features: ["Community hosting and services", "Routine maintenance costs"],
+      features: [
+        "Supporter badge and supporter wall listing",
+        "Create a CrewDeck community",
+        "Up to 35 MB per messaging attachment",
+      ],
     },
     {
       id: "crewmate",
       name: "Crewmate",
       price: "$5.99",
-      features: ["App and website improvements", "Community tools and events"],
+      features: [
+        "Everything included with Cadet",
+        "Allow anyone to join an eligible community",
+        "Up to 75 MB per messaging attachment",
+      ],
     },
     {
       id: "officer",
       name: "Officer",
       price: "$9.99",
-      features: ["Larger future projects", "Extra room for community growth"],
+      features: [
+        "Everything included with Crewmate",
+        "Officer-level supporter recognition",
+        "Up to 115 MB per messaging attachment",
+      ],
     },
   ];
   const tierOrder = { cadet: 0, crewmate: 1, officer: 2 };
@@ -1217,7 +1248,7 @@ export function SupportPage({ profile, onUpdated }) {
         await manageSupportSubscription("change_tier", tier);
         onUpdated({ ...profile, support_active: true, support_tier: tier });
         setMessage(`Your support tier is now ${tier}.`);
-        setTimeout(reload, 1200);
+        setTimeout(() => { reload(); reloadEntitlement(); }, 1200);
       }
     } catch (x) {
       setMessage(x.message);
@@ -1226,8 +1257,11 @@ export function SupportPage({ profile, onUpdated }) {
     }
   }
   async function cancel() {
+    const periodEnd = entitlement?.current_period_end
+      ? new Date(entitlement.current_period_end).toLocaleDateString()
+      : "the end of your current billing period";
     const approved = await confirmInApp(
-      "Your monthly support will end immediately.",
+      `Renewal will stop, but your current benefits stay active until ${periodEnd}.`,
       {
         title: "Cancel your support subscription?",
         confirmLabel: "Cancel support",
@@ -1236,10 +1270,12 @@ export function SupportPage({ profile, onUpdated }) {
     if (!approved) return;
     setBusy("cancel");
     try {
-      await manageSupportSubscription("cancel");
-      onUpdated({ ...profile, support_active: false, support_tier: null });
-      setMessage("Your support subscription has been canceled.");
-      setTimeout(reload, 1200);
+      const result = await manageSupportSubscription("cancel");
+      const confirmedEnd = result?.currentPeriodEnd
+        ? new Date(result.currentPeriodEnd).toLocaleDateString()
+        : periodEnd;
+      setMessage(`Renewal canceled. Your supporter benefits remain active until ${confirmedEnd}.`);
+      setTimeout(() => { reload(); reloadEntitlement(); }, 1200);
     } catch (x) {
       setMessage(x.message);
     } finally {
@@ -1253,7 +1289,7 @@ export function SupportPage({ profile, onUpdated }) {
         title="Help keep the community running"
         description={
           current
-            ? `Your current support tier is ${current}.`
+            ? `Your current support tier is ${current}.${entitlement?.supporter_since || profile.support_since ? ` Supporting since ${new Date(entitlement?.supporter_since || profile.support_since).toLocaleDateString()}.` : ""}${entitlement?.current_period_end ? ` ${entitlement.cancel_at_period_end ? "Benefits end" : "Next renewal"} ${new Date(entitlement.current_period_end).toLocaleDateString()}.` : ""}`
             : "Optional monthly support helps keep the community moving."
         }
       />
@@ -1300,10 +1336,10 @@ export function SupportPage({ profile, onUpdated }) {
               <button
                 type="button"
                 className="button danger wide"
-                disabled={busy}
+                disabled={busy || entitlement?.cancel_at_period_end}
                 onClick={cancel}
               >
-                Cancel support
+                {entitlement?.cancel_at_period_end ? "Cancellation scheduled" : "Cancel support"}
               </button>
             )}
           </article>
@@ -1334,6 +1370,29 @@ export function SupportPage({ profile, onUpdated }) {
 export function ProfilePage({ user, profile, onUpdated }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [previewAudience, setPreviewAudience] = useState("public");
+  const [identity, setIdentity] = useState({ social_link_order: ["discord", "vrchat", "steam", "youtube", "twitch"] });
+  useEffect(() => {
+    let live = true;
+    supabase.from("profile_identity_details").select("*").eq("user_id", user.id).maybeSingle().then(({ data }) => {
+      if (live && data) setIdentity(data);
+    });
+    return () => { live = false; };
+  }, [user.id]);
+  const previewCanSee = (setting) =>
+    setting === "everyone" ||
+    (previewAudience === "friend" && setting === "friends");
+  const previewBadges = previewCanSee(profile.badges_visibility || "everyone")
+    ? profileBadges(profile)
+    : [];
+  const previewBirthday = (() => {
+    if (!profile.birthday || profile.birthday_visibility === "hidden") return "Hidden";
+    const date = new Date(`${profile.birthday}T12:00:00`);
+    if (Number.isNaN(date.getTime())) return "Not set";
+    return profile.birthday_visibility === "full"
+      ? date.toLocaleDateString()
+      : date.toLocaleDateString(undefined, { month: "long", day: "numeric" });
+  })();
   async function save(e) {
     e.preventDefault();
     setBusy(true);
@@ -1342,6 +1401,20 @@ export function ProfilePage({ user, profile, onUpdated }) {
       let avatar = profile.avatar;
       const file = f.get("avatar");
       if (file?.size) avatar = await uploadAvatar(user.id, file);
+      const allowedLinks = ["discord", "vrchat", "steam", "youtube", "twitch"];
+      const linkOrder = [...new Set(String(f.get("social_link_order") || "").toLowerCase().split(",").map((value) => value.trim()).filter((value) => allowedLinks.includes(value)))];
+      for (const link of allowedLinks) if (!linkOrder.includes(link)) linkOrder.push(link);
+      const identityResult = await supabase.from("profile_identity_details").upsert({
+        user_id: user.id,
+        pronunciation: String(f.get("pronunciation") || "").trim() || null,
+        pronouns: String(f.get("pronouns") || "").trim() || null,
+        pronouns_visibility: f.get("pronouns_visibility") || "everyone",
+        secondary_display_name: String(f.get("secondary_display_name") || "").trim() || null,
+        status_emoji: String(f.get("status_emoji") || "").trim() || null,
+        social_link_order: linkOrder,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "user_id" }).select("*").single();
+      if (identityResult.error) throw identityResult.error;
       const next = await updateProfile(user.id, {
         username: String(f.get("username")).trim(),
         favorite_game: f.get("favorite_game"),
@@ -1367,6 +1440,7 @@ export function ProfilePage({ user, profile, onUpdated }) {
         avatar,
       });
       onUpdated(next);
+      setIdentity(identityResult.data);
       setMessage("Profile saved.");
     } catch (x) {
       setMessage(x.message);
@@ -1385,10 +1459,37 @@ export function ProfilePage({ user, profile, onUpdated }) {
         <div className="profile-preview">
           <Avatar profile={profile} size={96} />
           <div>
-            <h2>{profile.username}</h2>
+            <h2>{identity.status_emoji || ""} {identity.secondary_display_name || profile.username}</h2>
+            {identity.secondary_display_name && <small>@{profile.username}</small>}
             <span className="rank">{profile.rank || "Crew"}</span>
           </div>
         </div>
+        <section className="profile-privacy-preview" aria-labelledby="profile-privacy-preview-title">
+          <header>
+            <div>
+              <span>PRIVACY PREVIEW</span>
+              <h2 id="profile-privacy-preview-title">What another member can see</h2>
+              <p>This preview follows your saved visibility choices and never reveals hidden fields.</p>
+            </div>
+            <label>
+              Preview as
+              <select value={previewAudience} onChange={(event) => setPreviewAudience(event.target.value)}>
+                <option value="public">Another member</option>
+                <option value="friend">A friend</option>
+              </select>
+            </label>
+          </header>
+          <div className="profile-privacy-preview-grid">
+            <article><strong>Status</strong><span>{previewCanSee(profile.online_visibility || "everyone") ? (profile.online ? "Online" : "Offline") : "Hidden"}</span></article>
+            <article><strong>Activity</strong><span>{previewCanSee(profile.activity_visibility || "friends") ? (profile.status_message || "No current activity") : "Hidden"}</span></article>
+            <article><strong>Availability</strong><span>{previewCanSee(profile.availability_visibility || "friends") ? "Visible when shared" : "Hidden"}</span></article>
+            <article><strong>VRChat</strong><span>{previewCanSee(profile.activity_visibility || "friends") ? (profile.vrchat || "Not connected") : "Hidden"}</span></article>
+            <article><strong>Birthday</strong><span>{previewBirthday}</span></article>
+            <article><strong>Badges</strong><span>{previewBadges.length ? previewBadges.join(", ") : "Hidden or none"}</span></article>
+            <article><strong>Name pronunciation</strong><span>{identity.pronunciation || "Not set"}</span></article>
+            <article><strong>Pronouns</strong><span>{previewCanSee(identity.pronouns_visibility || "everyone") ? (identity.pronouns || "Not set") : "Hidden"}</span></article>
+          </div>
+        </section>
         <div className="form-grid">
           <Field label="Username">
             <input
@@ -1400,6 +1501,24 @@ export function ProfilePage({ user, profile, onUpdated }) {
           </Field>
           <Field label="Favorite game">
             <input name="favorite_game" defaultValue={profile.favorite_game} />
+          </Field>
+          <Field label="Secondary display name" hint="Optional nickname; your unique username stays visible">
+            <input name="secondary_display_name" maxLength="60" defaultValue={identity.secondary_display_name || ""} />
+          </Field>
+          <Field label="Name pronunciation">
+            <input name="pronunciation" maxLength="120" defaultValue={identity.pronunciation || ""} placeholder="Example: MAY-you" />
+          </Field>
+          <Field label="Pronouns">
+            <input name="pronouns" maxLength="60" defaultValue={identity.pronouns || ""} />
+          </Field>
+          <Field label="Pronoun visibility">
+            <select name="pronouns_visibility" defaultValue={identity.pronouns_visibility || "everyone"}><option value="everyone">Everyone</option><option value="friends">Friends</option><option value="nobody">Nobody</option></select>
+          </Field>
+          <Field label="Status emoji" hint="One permitted emoji shown beside your status">
+            <input name="status_emoji" maxLength="16" defaultValue={identity.status_emoji || ""} />
+          </Field>
+          <Field label="Social link order" hint="Comma-separated: Discord, VRChat, Steam, YouTube, Twitch">
+            <input name="social_link_order" defaultValue={(identity.social_link_order || ["discord", "vrchat", "steam", "youtube", "twitch"]).join(", ")} />
           </Field>
           <Field label="Birthday">
             <input

@@ -10,11 +10,11 @@ export function inboxCategory(item) {
   return "community";
 }
 
-export async function getCrewInbox(userId){
+export async function getCrewInbox(userId, { includeSnoozed = false } = {}){
   const [{data:notifications,error},{data:states}]=await Promise.all([
     supabase.from("notifications").select("*").eq("user_id",userId).order("created_at",{ascending:false}).limit(250),
     supabase.from("crew_inbox_state").select("*").eq("user_id",userId),
-  ]);if(error)throw error;const byId=Object.fromEntries((states||[]).map(row=>[row.notification_id,row]));const now=Date.now();return (notifications||[]).map(item=>({...item,inbox_state:byId[item.id]||null,category:inboxCategory(item)})).filter(item=>!item.inbox_state?.dismissed_at&&(!item.inbox_state?.snoozed_until||new Date(item.inbox_state.snoozed_until).getTime()<=now));
+  ]);if(error)throw error;const byId=Object.fromEntries((states||[]).map(row=>[row.notification_id,row]));const now=Date.now();return (notifications||[]).map(item=>{const inboxState=byId[item.id]||null;return {...item,inbox_state:inboxState,category:inboxCategory(item),is_snoozed:Boolean(inboxState?.snoozed_until&&new Date(inboxState.snoozed_until).getTime()>now)}}).filter(item=>!item.inbox_state?.dismissed_at&&(includeSnoozed||!item.is_snoozed));
 }
 
 export async function saveInboxState(userId,notificationId,changes){const {error}=await supabase.from("crew_inbox_state").upsert({user_id:userId,notification_id:notificationId,...changes,updated_at:new Date().toISOString()},{onConflict:"user_id,notification_id"});if(error)throw error;}

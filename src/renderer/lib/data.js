@@ -14,8 +14,59 @@ export async function getProfile(userId) {
   );
 }
 
+function cleanProfileName(value) {
+  return String(value || "")
+    .replace(/[^a-zA-Z0-9 _.-]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 28);
+}
+
+export async function ensureProfile(user) {
+  const existing = await getProfile(user.id);
+  if (existing) return existing;
+  const preferred = cleanProfileName(
+    user.user_metadata?.full_name ||
+      user.user_metadata?.name ||
+      user.user_metadata?.username ||
+      user.email?.split("@")[0],
+  );
+  const suffix = user.id.replace(/-/g, "").slice(-6).toUpperCase();
+  const base = preferred.length >= 3 ? preferred : "Crew Explorer";
+  const taken = unwrap(
+    await supabase
+      .from("profiles")
+      .select("id")
+      .ilike("username", base)
+      .limit(1),
+  );
+  const username = taken?.length ? `${base}-${suffix}`.slice(0, 36) : base;
+  const avatar =
+    user.user_metadata?.avatar_url || user.user_metadata?.picture || null;
+  const result = await supabase
+    .from("profiles")
+    .insert({
+      id: user.id,
+      username,
+      rank: "New Member",
+      joined: new Date().getFullYear(),
+      theme: "default",
+      avatar,
+      bio: "New explorer has entered space!",
+      favorite_game: "Not Set",
+      online: false,
+      badges: ["First time in space!"],
+    })
+    .select("*")
+    .single();
+  if (!result.error) return { ...result.data, needs_profile_review: true };
+  const retry = await getProfile(user.id);
+  if (retry) return retry;
+  throw result.error;
+}
+
 export async function getProfiles(
-  columns = "id,username,avatar,rank,badges,bio,favorite_game,birthday,show_birthday,joined,last_seen,online,support_active,in_call_until",
+  columns = "id,username,avatar,rank,badges,bio,favorite_game,birthday,show_birthday,joined,last_seen,online,support_active,support_tier,support_since,in_call_until",
 ) {
   return unwrap(
     await supabase
@@ -339,7 +390,7 @@ export async function getMeetupAvailability() {
     await supabase
       .from("meetup_availability_blocks")
       .select(
-        "id,user_id,block_date,all_day,start_time,end_time,time_zone,indefinite,source,source_label",
+        "id,user_id,block_date,all_day,start_time,end_time,time_zone,indefinite,source,source_label,updated_at",
       )
       .or(
         `indefinite.eq.true,block_date.gte.${localDateKey(earliestRelevantDay)}`,
@@ -511,6 +562,7 @@ export async function createMeetup(userId, fields) {
     fields.time_zone,
   ).getTime();
   if (
+    !fields.allow_duplicate &&
     duplicate.some((item) => meetupInstant(item).getTime() === requestedInstant)
   )
     throw new Error("You already requested a meetup at this time.");
@@ -535,6 +587,7 @@ export async function createMeetup(userId, fields) {
   const {
     recurrence_count: _ignored,
     capacity: requestedCapacity,
+    allow_duplicate: _allowDuplicate,
     ...baseFields
   } = fields;
   const extraNames = String(fields.additional_participants || "")
@@ -764,36 +817,46 @@ export async function sendMessage(
     ? new Date(Date.now() + Number(expiresInMinutes) * 60000).toISOString()
     : null;
   const message = attachmentIds?.length
-    ? unwrap(await supabase.rpc("send_message_with_attachments", {
-        p_conversation_kind: "dm",
-        p_conversation_id: conversationId,
-        p_content: content,
-        p_attachment_ids: attachmentIds,
-        p_reply_to_id: replyToId,
-        p_silent: silent,
-        p_expires_at: expiresAt,
-        p_message_type: messageType,
-      }))
-    : unwrap(await supabase
-      .from("dm_messages")
-      .insert({
-        conversation_id: conversationId,
-        sender_id: userId,
-        content,
-        reply_to_id: replyToId,
-        silent,
-        message_type: messageType,
-        expires_at: expiresAt,
-      })
-      .select()
-      .single());
+    ? unwrap(
+        await supabase.rpc("send_message_with_attachments", {
+          p_conversation_kind: "dm",
+          p_conversation_id: conversationId,
+          p_content: content,
+          p_attachment_ids: attachmentIds,
+          p_reply_to_id: replyToId,
+          p_silent: silent,
+          p_expires_at: expiresAt,
+          p_message_type: messageType,
+        }),
+      )
+    : unwrap(
+        await supabase
+          .from("dm_messages")
+          .insert({
+            conversation_id: conversationId,
+            sender_id: userId,
+            content,
+            reply_to_id: replyToId,
+            silent,
+            message_type: messageType,
+            expires_at: expiresAt,
+          })
+          .select()
+          .single(),
+      );
   if (!silent && !mentionIds.includes(otherUserId)) {
     await supabase.rpc("create_dm_notification", {
       target_user_id: otherUserId,
       target_conversation_id: conversationId,
     });
   }
-  await registerMessageMentions("dm", conversationId, message.id, mentionIds, broadcastKind);
+  await registerMessageMentions(
+    "dm",
+    conversationId,
+    message.id,
+    mentionIds,
+    broadcastKind,
+  );
   return message;
 }
 
@@ -1067,29 +1130,33 @@ export async function sendGroupMessage(
     ? new Date(Date.now() + Number(expiresInMinutes) * 60000).toISOString()
     : null;
   const message = attachmentIds?.length
-    ? unwrap(await supabase.rpc("send_message_with_attachments", {
-        p_conversation_kind: "group",
-        p_conversation_id: groupId,
-        p_content: content,
-        p_attachment_ids: attachmentIds,
-        p_reply_to_id: replyToId,
-        p_silent: silent,
-        p_expires_at: expiresAt,
-        p_message_type: messageType,
-      }))
-    : unwrap(await supabase
-      .from("group_messages")
-      .insert({
-        group_id: groupId,
-        sender_id: userId,
-        content,
-        reply_to_id: replyToId,
-        silent,
-        message_type: messageType,
-        expires_at: expiresAt,
-      })
-      .select()
-      .single());
+    ? unwrap(
+        await supabase.rpc("send_message_with_attachments", {
+          p_conversation_kind: "group",
+          p_conversation_id: groupId,
+          p_content: content,
+          p_attachment_ids: attachmentIds,
+          p_reply_to_id: replyToId,
+          p_silent: silent,
+          p_expires_at: expiresAt,
+          p_message_type: messageType,
+        }),
+      )
+    : unwrap(
+        await supabase
+          .from("group_messages")
+          .insert({
+            group_id: groupId,
+            sender_id: userId,
+            content,
+            reply_to_id: replyToId,
+            silent,
+            message_type: messageType,
+            expires_at: expiresAt,
+          })
+          .select()
+          .single(),
+      );
   const [
     { data: group },
     { data: memberships },
@@ -1159,7 +1226,13 @@ export async function sendGroupMessage(
       }),
     ),
   );
-  await registerMessageMentions("group", groupId, message.id, mentionIds, broadcastKind);
+  await registerMessageMentions(
+    "group",
+    groupId,
+    message.id,
+    mentionIds,
+    broadcastKind,
+  );
   return message;
 }
 
@@ -1388,6 +1461,12 @@ export async function getSupporters() {
       .select("username,avatar,support_tier")
       .order("username"),
   );
+}
+
+export async function getSupporterEntitlements() {
+  const { data, error } = await supabase.rpc("get_my_supporter_entitlements");
+  if (error) return null;
+  return data;
 }
 
 export async function manageSupportSubscription(action, tier) {

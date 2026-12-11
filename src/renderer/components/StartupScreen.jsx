@@ -1,10 +1,4 @@
-import BrandMark from "./BrandMark";
-import {
-  CalendarDays,
-  MessagesSquare,
-  RadioTower,
-  UsersRound,
-} from "lucide-react";
+import mayuUpdateDesk from "../assets/mayu/mayu-update-desk.png";
 
 export default function StartupScreen() {
   return (
@@ -16,22 +10,10 @@ export default function StartupScreen() {
     >
       <div className="startup-horizon" aria-hidden="true" />
       <section className="startup-sequence" aria-hidden="true">
-        <div className="startup-orbit-icons">
-          <span>
-            <MessagesSquare />
-          </span>
-          <span>
-            <UsersRound />
-          </span>
-          <span>
-            <CalendarDays />
-          </span>
-          <span>
-            <RadioTower />
-          </span>
-        </div>
+        <img className="startup-artwork" src={mayuUpdateDesk} alt="" />
         <div className="startup-brand-frame">
-          <BrandMark />
+          <span>CREWDECK</span>
+          <small>Establishing your private crew link</small>
           <div className="startup-scan-line" />
         </div>
         <div className="startup-progress">

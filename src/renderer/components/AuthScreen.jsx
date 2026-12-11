@@ -8,6 +8,7 @@ import {
   Mail,
   ShieldCheck,
   Sparkles,
+  UserPlus,
 } from "lucide-react";
 import { HCAPTCHA_HOST, HCAPTCHA_SITE_KEY, supabase } from "../lib/supabase";
 import BrandMark from "./BrandMark";
@@ -18,15 +19,18 @@ export default function AuthScreen({
   onMfaVerified,
 }) {
   const [mode, setModeState] = useState(
-    initialMode === "mfa" ? "mfa" : "login",
+    ["mfa", "signup", "reset"].includes(initialMode) ? initialMode : "login",
   );
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [mfaCode, setMfaCode] = useState("");
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [mfaChallenge, setMfaChallenge] = useState(null);
   const captchaRef = useRef(null);
 
@@ -58,6 +62,32 @@ export default function AuthScreen({
     event.preventDefault();
     setMessage("");
     if (mode === "mfa") {
+      if (useRecoveryCode) {
+        if (!/^[A-F0-9]{4}(?:-[A-F0-9]{4}){3}$/i.test(mfaCode.trim())) {
+          return setMessage("Enter a complete CrewDeck recovery code.");
+        }
+        setBusy(true);
+        const result = await supabase.functions.invoke("recover-account", {
+          body: { backup_code: mfaCode.trim().toUpperCase() },
+        });
+        setBusy(false);
+        if (result.error || !result.data?.success) {
+          setMessage(
+            result.error?.message ||
+              result.data?.error ||
+              "That recovery code could not be used.",
+          );
+          return;
+        }
+        await supabase.auth.signOut({ scope: "local" });
+        setUseRecoveryCode(false);
+        setMfaCode("");
+        setMode("login");
+        setMessage(
+          "Recovery accepted. Sign in again and set up your authenticator in Security.",
+        );
+        return;
+      }
       if (!mfaChallenge || mfaCode.trim().length !== 6)
         return setMessage(
           "Enter the 6-digit code from your authenticator app.",
@@ -86,6 +116,37 @@ export default function AuthScreen({
       return;
     }
     if (!captchaToken) return setMessage("Complete the captcha to continue.");
+    if (mode === "signup") {
+      const cleanUsername = username.trim();
+      if (cleanUsername.length < 3)
+        return setMessage("Choose a username with at least 3 characters.");
+      if (password !== confirmPassword)
+        return setMessage("The two passwords do not match.");
+      setBusy(true);
+      const allowed = await supabase.rpc("signup_identity_allowed", {
+        candidate_email: email.trim(),
+        candidate_username: cleanUsername,
+      });
+      if (allowed.error || allowed.data === false) {
+        setBusy(false);
+        return setMessage("That email or username cannot be used.");
+      }
+      const result = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: { captchaToken, data: { username: cleanUsername } },
+      });
+      setBusy(false);
+      captchaRef.current?.resetCaptcha();
+      setCaptchaToken("");
+      if (result.error) return setMessage(result.error.message);
+      setMessage(
+        result.data.session
+          ? "Account created. Loading your crew profile…"
+          : "Account created. Check your email to confirm it, then sign in.",
+      );
+      return;
+    }
     setBusy(true);
     let result;
     {
@@ -144,6 +205,28 @@ export default function AuthScreen({
     if (result.error) setMessage(result.error.message);
   }
 
+  async function continueWithGoogle() {
+    setBusy(true);
+    setMessage("Opening Google’s secure sign-in…");
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: "crewdeck://auth-callback",
+        skipBrowserRedirect: true,
+      },
+    });
+    if (error || !data?.url) {
+      setBusy(false);
+      setMessage(error?.message || "Google sign-in could not be started.");
+      return;
+    }
+    window.desktop.openExternal(data.url);
+    setMessage(
+      "Finish signing in in your browser. CrewDeck will reopen automatically.",
+    );
+    setBusy(false);
+  }
+
   const modeDetails = {
     login: {
       eyebrow: "Welcome back",
@@ -156,6 +239,12 @@ export default function AuthScreen({
       title: "Reset your password",
       copy: "Enter your account email and we’ll send a secure link back to CrewDeck.",
       icon: KeyRound,
+    },
+    signup: {
+      eyebrow: "Join the crew",
+      title: "Create your CrewDeck account",
+      copy: "Choose a unique crew name and secure your account.",
+      icon: UserPlus,
     },
     mfa: {
       eyebrow: "Two-factor verification",
@@ -214,14 +303,19 @@ export default function AuthScreen({
               <p className="auth-mode-copy">{details.copy}</p>
             </div>
           </header>
-          {mode === "login" && (
+          {(mode === "login" || mode === "signup") && (
             <div className="auth-account-note">
               <ShieldCheck />
               <span>
-                <strong>Use your CptSpaceDust account</strong>
+                <strong>
+                  {mode === "signup"
+                    ? "Create one account for CrewDeck"
+                    : "Use your CptSpaceDust account"}
+                </strong>
                 <small>
-                  Sign in with the same email and password you use on the
-                  CptSpaceDust website.
+                  {mode === "signup"
+                    ? "Your account works in both the desktop app and integrated website."
+                    : "Sign in with the same email and password you use on the CptSpaceDust website."}
                 </small>
               </span>
             </div>
@@ -240,24 +334,63 @@ export default function AuthScreen({
           )}
           <form className="auth-form" onSubmit={submit}>
             {mode === "mfa" ? (
-              <label className="field">
-                <span>6-digit code</span>
-                <input
-                  inputMode="numeric"
-                  pattern="[0-9]{6}"
-                  maxLength="6"
-                  placeholder="000000"
-                  autoComplete="one-time-code"
-                  value={mfaCode}
-                  onChange={(e) =>
-                    setMfaCode(e.target.value.replace(/\D/g, ""))
-                  }
-                  autoFocus
-                  required
-                />
-              </label>
+              <>
+                <label className="field">
+                  <span>
+                    {useRecoveryCode ? "Recovery code" : "6-digit code"}
+                  </span>
+                  <input
+                    inputMode={useRecoveryCode ? "text" : "numeric"}
+                    pattern={useRecoveryCode ? "[A-Fa-f0-9-]{19}" : "[0-9]{6}"}
+                    maxLength={useRecoveryCode ? 19 : 6}
+                    placeholder={
+                      useRecoveryCode ? "AB12-CD34-EF56-7890" : "000000"
+                    }
+                    autoComplete="one-time-code"
+                    value={mfaCode}
+                    onChange={(e) =>
+                      setMfaCode(
+                        useRecoveryCode
+                          ? e.target.value
+                              .toUpperCase()
+                              .replace(/[^A-F0-9-]/g, "")
+                          : e.target.value.replace(/\D/g, ""),
+                      )
+                    }
+                    autoFocus
+                    required
+                  />
+                </label>
+                <button
+                  className="button ghost"
+                  type="button"
+                  onClick={() => {
+                    setUseRecoveryCode((current) => !current);
+                    setMfaCode("");
+                    setMessage("");
+                  }}
+                >
+                  {useRecoveryCode
+                    ? "Use authenticator code"
+                    : "Use a recovery code"}
+                </button>
+              </>
             ) : (
               <>
+                {mode === "signup" && (
+                  <label className="field">
+                    <span>Username</span>
+                    <input
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      minLength="3"
+                      maxLength="36"
+                      placeholder="Your unique crew name"
+                      autoComplete="username"
+                      required
+                    />
+                  </label>
+                )}
                 <label className="field">
                   <span>Email</span>
                   <input
@@ -291,7 +424,11 @@ export default function AuthScreen({
                           onChange={(e) => setPassword(e.target.value)}
                           minLength="6"
                           placeholder="At least 6 characters"
-                          autoComplete="current-password"
+                          autoComplete={
+                            mode === "signup"
+                              ? "new-password"
+                              : "current-password"
+                          }
                           required
                         />
                         <button
@@ -305,6 +442,20 @@ export default function AuthScreen({
                         </button>
                       </div>
                     </div>
+                    {mode === "signup" && (
+                      <label className="field">
+                        <span>Confirm password</span>
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          minLength="6"
+                          placeholder="Enter the same password again"
+                          autoComplete="new-password"
+                          required
+                        />
+                      </label>
+                    )}
                     <div className="captcha-wrap">
                       <div className="captcha-label">
                         <ShieldCheck />
@@ -344,9 +495,47 @@ export default function AuthScreen({
                   ? "Send reset email"
                   : mode === "mfa"
                     ? "Verify code"
-                    : "Sign in"}
+                    : mode === "signup"
+                      ? "Create account"
+                      : "Sign in"}
             </button>
           </form>
+          {(mode === "login" || mode === "signup") && (
+            <div className="auth-provider-block">
+              <div className="auth-provider-divider">
+                <span>or continue securely</span>
+              </div>
+              <button
+                className="button auth-google-button wide"
+                type="button"
+                disabled={busy}
+                onClick={continueWithGoogle}
+              >
+                <span aria-hidden="true">G</span>
+                Continue with Google
+              </button>
+              <small>
+                Google handles its own sign-in. CrewDeck never receives your
+                Google password.
+              </small>
+            </div>
+          )}
+          {(mode === "login" || mode === "signup") && (
+            <div className="auth-links">
+              <span>
+                {mode === "signup"
+                  ? "Already have an account? "
+                  : "New to CrewDeck? "}
+                <button
+                  onClick={() =>
+                    setMode(mode === "signup" ? "login" : "signup")
+                  }
+                >
+                  {mode === "signup" ? "Sign in" : "Create account"}
+                </button>
+              </span>
+            </div>
+          )}
           {mode === "reset" && (
             <div className="auth-links">
               <span>

@@ -19,9 +19,17 @@ contextBridge.exposeInMainWorld("desktop", {
     getStatus: () => ipcRenderer.invoke("desktop:notification-status"),
     test: () => ipcRenderer.invoke("desktop:test-notification"),
   },
+  badges: {
+    setUnread: (count) => ipcRenderer.send("desktop:set-unread", count),
+    setTaskbarProgress: (progress) =>
+      ipcRenderer.send("desktop:set-taskbar-progress", progress),
+  },
   system: {
     getStartup: () => ipcRenderer.invoke("system:get-startup"),
     setStartup: (enabled) => ipcRenderer.invoke("system:set-startup", enabled),
+    getInstallInfo: () => ipcRenderer.invoke("system:get-install-info"),
+    getPowerState: () => ipcRenderer.invoke("system:get-power-state"),
+    onPowerState: (callback) => subscribe("system:power-state", callback),
   },
   installer: {
     getPreferences: () => ipcRenderer.invoke("installer:get-preferences"),
@@ -29,6 +37,7 @@ contextBridge.exposeInMainWorld("desktop", {
   },
   openExternal: (url) => ipcRenderer.send("desktop:open-external", url),
   onNavigate: (callback) => subscribe("desktop:navigate", callback),
+  onTrayPresence: (callback) => subscribe("desktop:tray-presence", callback),
   openMessageWindow: (route) =>
     ipcRenderer.invoke("desktop:open-message-window", route),
   shareTarget: { get: () => ipcRenderer.invoke("desktop:get-share-target") },

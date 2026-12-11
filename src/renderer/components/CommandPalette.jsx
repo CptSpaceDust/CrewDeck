@@ -4,7 +4,7 @@ import { deleteCrewSearch, loadRecentSearches, loadSavedSearches, parseCrewSearc
 import { promptInApp } from "./InAppDialog";
 
 const commands = [
-  ["messages", "Open messages", "Conversations and group chats", MessageCircle], ["meetups", "Open meetup calendar", "Plan time with the crew", CalendarDays], ["community-calendar", "Open community calendar", "See all community dates", CalendarDays], ["crew", "Open crew directory", "Find a community member", Users], ["help-requests", "Open help board", "Ask for or claim help", Wrench], ["support", "Support the Captain", "View support tiers", Heart], ["settings", "Open settings", "Appearance, privacy, audio, and notifications", Settings],
+  ["messages", "Open messages", "Conversations and group chats", MessageCircle], ["meetups", "Open meetup calendar", "Plan time with the crew", CalendarDays], ["community-calendar", "Open community calendar", "See all community dates", CalendarDays], ["friends", "Open friends", "Find an exact username or manage friends", Users], ["help-requests", "Open help board", "Ask for or claim help", Wrench], ["support", "Support the Captain", "View support tiers", Heart], ["settings", "Open settings", "Appearance, privacy, audio, and notifications", Settings],
 ];
 const FILTERS = ["from:","before:","after:","in:","has:file","has:poll","is:unread","is:pinned","mentions:me"];
 const icons = { people:UserRound, dm:MessageCircle, "group-message":MessageCircle, attachments:File, groups:Users };

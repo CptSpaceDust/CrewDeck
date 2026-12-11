@@ -27,7 +27,7 @@ export default function CaptainPage({ user, profile }) {
       const queries = {
         crew: supabase
           .from("profiles")
-          .select("id,username,avatar,rank")
+          .select("id,username,avatar,rank,badges,profile_title")
           .order("username"),
         meetups: supabase
           .from("meetup_requests")
@@ -95,6 +95,51 @@ export default function CaptainPage({ user, profile }) {
           .from("music_genres")
           .select("id,name,display_order")
           .order("display_order"),
+        siteContent: supabase
+          .from("site_content")
+          .select("content_key,draft_text,published_text,updated_at,published_at")
+          .eq("content_key", "captain_bio")
+          .maybeSingle(),
+        systemState: supabase
+          .from("community_system_state")
+          .select("maintenance_enabled,maintenance_status_message,maintenance_progress,maintenance_starts_at,maintenance_ends_at,updated_at")
+          .eq("id", true)
+          .maybeSingle(),
+        cases: supabase
+          .from("moderation_cases")
+          .select("id,status,priority,updated_at")
+          .order("updated_at", { ascending: false })
+          .limit(200),
+        announcements: supabase
+          .from("community_announcements")
+          .select("id,target,publish_at,expires_at,cancelled_at")
+          .order("publish_at", { ascending: false })
+          .limit(100),
+        welfare: supabase
+          .from("member_welfare_requests")
+          .select("id,status,created_at")
+          .order("created_at", { ascending: false })
+          .limit(100),
+        incidents: supabase
+          .from("service_incidents")
+          .select("id,status,severity,is_public,starts_at")
+          .order("starts_at", { ascending: false })
+          .limit(100),
+        stagingPreviews: supabase
+          .from("captain_staging_previews")
+          .select("*")
+          .order("updated_at", { ascending: false })
+          .limit(100),
+        bulkPreviews: supabase
+          .from("captain_bulk_action_previews")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(100),
+        captainTasks: supabase
+          .from("captain_task_items")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(200),
       };
       const next = {},
         failures = [];
@@ -155,6 +200,14 @@ export default function CaptainPage({ user, profile }) {
       "music_songs",
       "music_genres",
       "site_settings",
+      "community_system_state",
+      "moderation_cases",
+      "community_announcements",
+      "member_welfare_requests",
+      "service_incidents",
+      "captain_staging_previews",
+      "captain_bulk_action_previews",
+      "captain_task_items",
     ])
       channel.on(
         "postgres_changes",
