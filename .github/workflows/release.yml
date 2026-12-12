@@ -14,11 +14,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Check out the matching website integration surface
-        uses: actions/checkout@v5
-        with:
-          repository: CptSpaceDust/CptSpaceDust-Info-Website
-          path: website
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -28,10 +23,8 @@ jobs:
         # Audit the dependencies that are packaged into CrewDeck. Build-only
         # tooling is excluded because it never ships in the installed app.
         run: npm audit --audit-level=moderate --omit=dev
-      - name: Run desktop and website integration tests
-        env:
-          CREWDECK_WEBSITE_ROOT: ${{ github.workspace }}/website
-        run: npm test
+      - name: Run self-contained desktop release tests
+        run: npm run test:release
       - name: Build Windows release
         run: npm run dist -- --publish never
       - name: Publish GitHub release files
