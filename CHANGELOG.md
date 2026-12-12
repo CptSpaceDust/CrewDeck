@@ -42,6 +42,7 @@ CrewDeck V3 unifies the website, desktop app, database contract, and server-back
 - Fixed the profile renderer crash caused by an undefined badge helper.
 - Moved message selection into the conversation header and repaired composer counter and preview-button spacing.
 - Replaced native gray settings dropdowns with the themed CrewDeck selector treatment.
+- Updated the realtime and packaging dependency chain so the complete npm audit reports zero known vulnerabilities.
 
 ### Release requirements
 
