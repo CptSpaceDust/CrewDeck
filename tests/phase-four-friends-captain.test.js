@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
 const appRoot = new URL("../src/renderer/", import.meta.url);
-const repoRoot = new URL("../../", import.meta.url);
+const repoRoot = process.env.CREWDECK_WEBSITE_ROOT
+  ? pathToFileURL(`${resolve(process.env.CREWDECK_WEBSITE_ROOT)}${sep}`)
+  : new URL("../../", import.meta.url);
 const app = (path) => readFileSync(new URL(path, appRoot), "utf8");
 const repo = (path) => readFileSync(new URL(path, repoRoot), "utf8");
 
