@@ -2,7 +2,7 @@
 
 Every published CrewDeck release is documented here and copied into its GitHub release notes.
 
-## 3.0.1 — December 12, 2026
+## [3.0.1] - 2026-12-12
 
 - Keep Send beside the message field even when formatting is open.
 - Scroll Captain Panel navigation without resizing the window.
