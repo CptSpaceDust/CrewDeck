@@ -40,6 +40,7 @@ import {
   CalendarDays,
   X,
 } from "lucide-react";
+import CallAudioControls from "../components/CallAudioControls";
 import EditMessageButton from "../components/EditMessageButton";
 import GroupPolls, { InlineGroupPoll } from "../components/GroupPolls";
 import DecisionRecords from "../components/DecisionRecords";
@@ -1582,23 +1583,15 @@ export function VoiceCall({ conversation, user, onClose, requestedCallId }) {
         )}
 
         {connected && (
-          <section
-            className="call-preference-row"
-            aria-label="Call preferences"
-          >
-            <label className="call-push-to-talk">
-              <input
-                type="checkbox"
-                checked={pushToTalk}
-                onChange={(event) => changePushToTalk(event.target.checked)}
-              />
-              <span>Push to talk</span>
-              <small>Hold {pushToTalkLabel}</small>
-            </label>
-            <small>Audio devices can be changed in Settings.</small>
-            <label className="call-device-select"><span>Microphone</span><select value={inputDevice} onChange={(event) => switchCallDevice("audioinput", event.target.value)}><option value="">System default</option>{mediaDevices.filter((device) => device.kind === "audioinput").map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}</select></label>
-            <label className="call-device-select"><span>Speakers</span><select value={outputDevice} onChange={(event) => switchCallDevice("audiooutput", event.target.value)}><option value="">System default</option>{mediaDevices.filter((device) => device.kind === "audiooutput").map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Speaker ${index + 1}`}</option>)}</select></label>
-          </section>
+          <CallAudioControls
+            devices={mediaDevices}
+            input={inputDevice}
+            output={outputDevice}
+            onDeviceChange={switchCallDevice}
+            pushToTalk={pushToTalk}
+            pushToTalkLabel={pushToTalkLabel}
+            onPushToTalkChange={changePushToTalk}
+          />
         )}
 
         {screens.length > 0 && (

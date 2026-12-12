@@ -1431,65 +1431,80 @@ export default function MessageComposer({
             )}
           </div>
         )}
-        <button
-          type="button"
-          className={`composer-tools-toggle${deliveryOpen ? " active" : ""}`}
-          aria-label="Message tools"
-          aria-expanded={deliveryOpen}
-          onClick={() => setDeliveryOpen((value) => !value)}
-        >
-          <Plus />
-        </button>
-        <textarea
-          ref={inputRef}
-          name="message"
-          rows="1"
-          maxLength="900"
-          lang={spellcheckLanguage}
-          spellCheck
-          value={draft}
-          disabled={busy}
-          placeholder={placeholder}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            const nextValue = event.target.value.toLowerCase();
-            setSelectedMentions((current) =>
-              current.filter((person) =>
-                nextValue.includes(`@${person.username}`.toLowerCase()),
-              ),
-            );
-            if (
-              broadcastKind &&
-              !nextValue.includes(`@${broadcastKind}`.toLowerCase())
-            )
-              setBroadcastKind(null);
-            draftRef.current = event.target.value;
-            persistDraft(event.target.value);
-            lastInput.current = Date.now();
-            if (shareTyping)
-              channelRef.current?.(Boolean(event.target.value.trim()));
-            const cursor = event.target.selectionStart;
-            const match = event.target.value
-              .slice(0, cursor)
-              .match(/@([a-zA-Z0-9_]*)$/);
-            setMentionQuery(match ? match[1] : null);
-          }}
-          onBlur={() => {
-            lastInput.current = 0;
-            channelRef.current?.(false);
-          }}
-          onKeyDown={(event) => {
-            const send = enterToSend
-              ? shouldSendOnEnter(event.nativeEvent)
-              : event.key === "Enter" &&
-                event.ctrlKey &&
-                !event.nativeEvent.isComposing;
-            if (send) {
-              event.preventDefault();
-              event.currentTarget.form.requestSubmit();
+        <div className="composer-input-row">
+          <button
+            type="button"
+            className={`composer-tools-toggle${deliveryOpen ? " active" : ""}`}
+            aria-label="Message tools"
+            aria-expanded={deliveryOpen}
+            onClick={() => setDeliveryOpen((value) => !value)}
+          >
+            <Plus />
+          </button>
+          <textarea
+            ref={inputRef}
+            name="message"
+            rows="1"
+            maxLength="900"
+            lang={spellcheckLanguage}
+            spellCheck
+            value={draft}
+            disabled={busy}
+            placeholder={placeholder}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              const nextValue = event.target.value.toLowerCase();
+              setSelectedMentions((current) =>
+                current.filter((person) =>
+                  nextValue.includes(`@${person.username}`.toLowerCase()),
+                ),
+              );
+              if (
+                broadcastKind &&
+                !nextValue.includes(`@${broadcastKind}`.toLowerCase())
+              )
+                setBroadcastKind(null);
+              draftRef.current = event.target.value;
+              persistDraft(event.target.value);
+              lastInput.current = Date.now();
+              if (shareTyping)
+                channelRef.current?.(Boolean(event.target.value.trim()));
+              const cursor = event.target.selectionStart;
+              const match = event.target.value
+                .slice(0, cursor)
+                .match(/@([a-zA-Z0-9_]*)$/);
+              setMentionQuery(match ? match[1] : null);
+            }}
+            onBlur={() => {
+              lastInput.current = 0;
+              channelRef.current?.(false);
+            }}
+            onKeyDown={(event) => {
+              const send = enterToSend
+                ? shouldSendOnEnter(event.nativeEvent)
+                : event.key === "Enter" &&
+                  event.ctrlKey &&
+                  !event.nativeEvent.isComposing;
+              if (send) {
+                event.preventDefault();
+                event.currentTarget.form.requestSubmit();
+              }
+            }}
+          />
+          <button
+            type="submit"
+            className="send-button"
+            disabled={
+              busy ||
+              Boolean(queuedDelivery) ||
+              (!draft.trim() && !pendingAttachments.length) ||
+              slowModeSeconds > 0
             }
-          }}
-        />
+            aria-label="Send message"
+          >
+            <Send />
+          </button>
+        </div>
         <div className="composer-draft-metrics" aria-live="polite">
           <span>
             {draft.trim() ? draft.trim().split(/\s+/).length : 0} words ·{" "}
@@ -1571,18 +1586,6 @@ export default function MessageComposer({
               />
             ) : null;
           })()}
-        <button
-          className="send-button"
-          disabled={
-            busy ||
-            Boolean(queuedDelivery) ||
-            (!draft.trim() && !pendingAttachments.length) ||
-            slowModeSeconds > 0
-          }
-          aria-label="Send message"
-        >
-          <Send />
-        </button>
         {deliveryOpen && (
           <div
             className="composer-delivery-controls"

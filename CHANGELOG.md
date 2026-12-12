@@ -2,6 +2,13 @@
 
 Every published CrewDeck release is documented here and copied into its GitHub release notes.
 
+## 3.0.1 — December 12, 2026
+
+- Keep Send beside the message field even when formatting is open.
+- Scroll Captain Panel navigation without resizing the window.
+- Improve microphone, speaker, and push-to-talk settings in calls.
+- Fix sending and retrying friend requests without widening access to other users’ requests.
+
 ## [3.0.0] - 2026-12-10
 
 CrewDeck V3 unifies the website, desktop app, database contract, and server-backed community experience in one major release.

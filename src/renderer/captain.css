@@ -1360,10 +1360,14 @@
   border-radius: 1rem;
   background: rgba(5, 16, 34, .92);
   backdrop-filter: blur(16px);
-  scrollbar-width: none;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  scrollbar-width: thin;
+  scrollbar-color: #5999cc #0a1729;
 }
 
-.captain-view-nav::-webkit-scrollbar { display: none; }
+.captain-view-nav:focus-visible { outline: 2px solid #9bdcff; outline-offset: 2px; }
 
 .captain-view-nav button {
   flex: 0 0 auto;

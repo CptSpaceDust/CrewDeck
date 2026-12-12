@@ -187,8 +187,10 @@ export function CrewProfilePage({ person, user, onBack, onNavigate }) {
         .or(
           `and(requester_id.eq.${user.id},addressee_id.eq.${person.id}),and(requester_id.eq.${person.id},addressee_id.eq.${user.id})`,
         )
-        .maybeSingle();
-      if (live) setFriendship(result.data || null);
+        .in("status", ["accepted", "pending"]);
+      const links = Array.isArray(result.data) ? result.data : [];
+      if (live) setFriendship(links.find((link) => link.status === "accepted") ||
+        links.find((link) => link.addressee_id === user.id) || links[0] || null);
     };
     loadFriendship();
     const channel = supabase
@@ -377,32 +379,15 @@ export function CrewProfilePage({ person, user, onBack, onNavigate }) {
                   return;
                 }
                 if (friendship?.status === "accepted") return;
-                const permission = await supabase.rpc("can_interact_with", {
-                  target_user: profile.id,
-                  interaction_type: "friend",
-                });
-                if (permission.error || permission.data !== true) {
-                  setReportMessage(
-                    permission.error?.message ||
-                      "This crew member is not accepting friend requests from you.",
-                  );
-                  return;
-                }
-                result = await supabase.from("friendships").upsert({
-                  requester_id: user.id,
-                  addressee_id: profile.id,
-                  status: "pending",
-                  accepted_at: null,
-                });
-                if (!result.error)
-                  setFriendship({
-                    requester_id: user.id,
-                    addressee_id: profile.id,
-                    status: "pending",
-                  });
-                setReportMessage(
-                  result.error?.message || "Friend request sent.",
-                );
+                result = await supabase.rpc("request_friendship", { target_user: profile.id });
+                if (!result.error && result.data) setFriendship(result.data);
+                const message = {
+                  sent: "Friend request sent.",
+                  pending: "Your friend request is already pending.",
+                  incoming: "This crew member has already sent you a request.",
+                  friends: "You are already friends.",
+                }[result.data?.outcome];
+                setReportMessage(result.error?.message || message || "Friend status refreshed.");
               }}
               disabled={friendship?.status === "accepted"}
             >
