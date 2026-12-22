@@ -2,6 +2,19 @@
 
 Every published CrewDeck release is documented here and copied into its GitHub release notes.
 
+## [3.0.2] - 2026-12-22
+
+- Share the same renderer and session lifecycle between web and desktop.
+- Restore the web workspace, add a Calls lobby and improve conversation controls.
+- Preserve sign-in destinations, improve responsive navigation and organize settings.
+
+## [3.0.1] - 2026-12-12
+
+- Keep Send beside the message field even when formatting is open.
+- Scroll Captain Panel navigation without resizing the window.
+- Improve microphone, speaker, and push-to-talk settings in calls.
+- Fix sending and retrying friend requests without widening access to other users’ requests.
+
 ## [3.0.0] - 2026-12-10
 
 CrewDeck V3 unifies the website, desktop app, database contract, and server-backed community experience in one major release.

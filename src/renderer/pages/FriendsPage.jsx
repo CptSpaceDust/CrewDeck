@@ -165,24 +165,14 @@ export default function FriendsPage({
   }
 
   async function requestFriend(person) {
-    const permission = await supabase.rpc("can_interact_with", {
-      target_user: person.id,
-      interaction_type: "friend",
-    });
-    if (permission.error || permission.data !== true) {
-      setNotice(
-        permission.error?.message ||
-          "This crew member is not accepting friend requests from you.",
-      );
-      return;
-    }
-    const { error } = await supabase.from("friendships").upsert({
-      requester_id: user.id,
-      addressee_id: person.id,
-      status: "pending",
-      accepted_at: null,
-    });
-    setNotice(error?.message || "Friend request sent. It will expire after 30 days if unanswered.");
+    const { data, error } = await supabase.rpc("request_friendship", { target_user: person.id });
+    const message = {
+      sent: "Friend request sent. It will expire after 30 days if unanswered.",
+      pending: "Your friend request is already pending.",
+      incoming: "This crew member has already sent you a request.",
+      friends: "You are already friends.",
+    }[data?.outcome];
+    setNotice(error?.message || message || "Your friends list has been refreshed.");
     if (!error) {
       setFoundPerson(null);
       await load(true);

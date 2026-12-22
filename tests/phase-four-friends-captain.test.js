@@ -17,8 +17,9 @@ test("friend discovery requires an exact submitted username on app and website",
   const migration = repo("supabase/migrations/20261128033258_private_friend_discovery.sql");
   for (const source of [desktop, website]) {
     assert.match(source, /find_profile_by_exact_username/);
-    assert.match(source, /can_interact_with/);
+    assert.match(source, /request_friendship/);
   }
+  assert.match(repo("supabase/migrations/20261212015056_crewdeck_friend_requests_301.sql"), /public\.can_interact_with\(target_user, 'friend'\)/);
   assert.doesNotMatch(website, /\.from\("profiles"\)[\s\S]{0,160}\.order\(/);
   assert.match(migration, /lower\(trim\(profile\.username\)\) = lower\(trim\(search_username\)\)/);
 });

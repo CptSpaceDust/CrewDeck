@@ -545,6 +545,32 @@ export default function CaptainControls({
   const [bans, setBans] = useState([]);
   const [banError, setBanError] = useState("");
   const [activeView, setActiveView] = useState("dashboard");
+  const viewNavRef = useRef(null);
+  useEffect(() => {
+    const nav = viewNavRef.current;
+    if (!nav) return;
+    const wheel = (event) => {
+      if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY) return;
+      const maxScroll = nav.scrollWidth - nav.clientWidth;
+      const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? nav.clientWidth : 1;
+      const next = Math.max(0, Math.min(maxScroll, nav.scrollLeft + event.deltaY * multiplier));
+      // Let the page continue scrolling once the strip reaches either end.
+      if (Math.abs(next - nav.scrollLeft) < 1) return;
+      event.preventDefault();
+      nav.scrollLeft = next;
+    };
+    nav.addEventListener("wheel", wheel, { passive: false });
+    return () => nav.removeEventListener("wheel", wheel);
+  }, []);
+  useEffect(() => {
+    const nav = viewNavRef.current;
+    const current = nav?.querySelector("[aria-current=page]");
+    if (!current) return;
+    const bounds = nav.getBoundingClientRect();
+    const button = current.getBoundingClientRect();
+    if (button.right > bounds.right) nav.scrollLeft += button.right - bounds.right + 10;
+    if (button.left < bounds.left) nav.scrollLeft -= bounds.left - button.left + 10;
+  }, [activeView]);
   const person = (id) => data.crew?.find((item) => item.id === id);
   const name = (id) => person(id)?.username || "Former member";
   const pending =
@@ -730,7 +756,7 @@ export default function CaptainControls({
           {refreshing ? "↻ Refreshing…" : "↻ Refresh panel"}
         </button>
       </section>
-      <nav className="captain-view-nav" aria-label="Captain Panel views">
+      <nav ref={viewNavRef} className="captain-view-nav" aria-label="Captain Panel views" tabIndex={0}>
         {[
           ["dashboard", "Mission Control"],
           ["announcements", "Announcements"],
