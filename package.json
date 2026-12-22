@@ -33,7 +33,7 @@
     "electron-builder": "26.18.0",
     "prettier": "3.6.2",
     "source-map-js": "1.2.2",
-    "vite": "6.4.5",
+    "vite": "6.4.6",
     "wait-on": "8.0.3"
   },
   "build": {
