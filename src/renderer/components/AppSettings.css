@@ -1,0 +1,22 @@
+.organized-settings .settings-navigation { display:grid; gap:12px; padding:14px; border:1px solid var(--border, #355064); border-radius:14px; background:rgba(17,34,52,.48); margin-bottom:20px; }
+.organized-settings .settings-search { display:flex; align-items:center; gap:10px; min-width:0; }
+.organized-settings .settings-search input { flex:1; min-width:0; width:100%; }
+.organized-settings .settings-navigation nav { display:flex; flex-wrap:wrap; gap:8px; }
+.organized-settings .settings-navigation nav button { border:1px solid var(--border,#355064); border-radius:8px; padding:10px 13px; background:rgba(18,36,54,.65); color:inherit; cursor:pointer; font-weight:600; }
+.organized-settings .settings-navigation nav button[aria-current="page"] { border-color:#60cde9; background:rgba(47,144,180,.22); }
+.organized-settings .settings-navigation nav button:focus-visible,.organized-settings .settings-supporter summary:focus-visible { outline:2px solid #60cde9; outline-offset:3px; }
+.organized-settings .settings-category-title { margin:0 0 5px; font-size:1.25rem; }
+.organized-settings .settings-category-description { margin:0 0 14px; opacity:.85; }
+.organized-settings .organized-settings-content { grid-template-columns:minmax(0, 1fr); gap:14px; }
+.organized-settings .settings-section { min-width:0; }
+.organized-settings .settings-section[hidden] { display:none !important; }
+.organized-settings .settings-section>.panel { min-width:0; width:100%; box-sizing:border-box; }
+.organized-settings .settings-supporter summary { cursor:pointer; padding:15px; border:1px solid var(--border,#355064); border-radius:12px; display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.organized-settings .settings-supporter summary span { flex:1; min-width:12ch; opacity:.8; }
+.organized-settings .settings-supporter summary svg { width:17px; transition:transform .15s; }
+.organized-settings .settings-supporter[open] summary svg { transform:rotate(90deg); }
+.organized-settings .settings-supporter[open] .supporter-customization-center { margin-top:10px; }
+@media(prefers-reduced-motion:reduce) { .organized-settings .settings-supporter summary svg { transition:none; } }
+.organized-settings .settings-search input { background:rgba(5,17,32,.72); border:1px solid var(--border,#355064); border-radius:8px; padding:10px 12px; min-height:40px; color:inherit; font:inherit; }
+.organized-settings .settings-search input::placeholder { color:#a1b5c9; opacity:1; }
+.organized-settings .settings-search input:focus-visible { outline:2px solid #60cde9; outline-offset:2px; }

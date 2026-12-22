@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   Bell,
   CheckCircle2,
@@ -11,7 +11,11 @@ import AuthScreen from "./components/AuthScreen";
 import LockScreen from "./components/LockScreen";
 import PrivacyCover from "./components/PrivacyCover";
 import ResetPasswordScreen from "./components/ResetPasswordScreen";
-import Sidebar from "./components/Sidebar";
+import Sidebar, { MobileNavToggle } from "./components/Sidebar";
+import CallsPage from "./pages/CallsPage";
+import WorkspaceOverview from "./components/WorkspaceOverview";
+import { isWebWorkspace, parseWorkspaceHash, workspaceHash } from "./lib/workspaceRouting.mjs";
+import { takeOAuthReturn, requestedReturn, safeReturnPath } from "./lib/returnNavigation";
 import AppSettings from "./components/AppSettings";
 import { MayuLoader } from "./components/MayuLoader";
 import StartupScreen from "./components/StartupScreen";
@@ -77,6 +81,8 @@ import {
 } from "./lib/preferences";
 import { loadSupporterPreferences } from "./lib/supporterPreferences";
 
+const webWorkspace = isWebWorkspace();
+
 function parseNavigation(value) {
   const raw = String(value || "");
   let url;
@@ -91,10 +97,13 @@ function parseNavigation(value) {
     .replace(/\.html$/i, "")
     .toLowerCase();
   const map = {
+    overview: "overview",
+    calls: "calls",
+    voicecall: "calls",
     communityintroductions: "introductions",
     ideas: "communities",
     collab: "communities",
-    crew: "crew",
+    crew: "friends",
     memberbirthdays: "birthdays",
     communityguidelines: "guidelines",
     communities: "communities",
@@ -148,14 +157,21 @@ export default function App() {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [profile, setProfile] = useState(null);
   const [page, setPage] = useState(
-    () => getPreferences().startupPage || "introductions",
+    () => webWorkspace ? parseWorkspaceHash(window.location.hash).page : getPreferences().startupPage || "introductions",
   );
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authRetry, setAuthRetry] = useState(0);
+  const [profileError, setProfileError] = useState("");
+  const [profileRetry, setProfileRetry] = useState(0);
+  const [approvedUser, setApprovedUser] = useState(null);
+  const reportApproval = useCallback((userId,approved)=>setApprovedUser(approved?userId:null),[]);
   const [loading, setLoading] = useState(true);
   const [startupMinimumElapsed, setStartupMinimumElapsed] = useState(false);
   const [recovery, setRecovery] = useState(false);
   const [initialPerson, setInitialPerson] = useState(null);
   const [viewedPerson, setViewedPerson] = useState(null);
-  const [messageRoute, setMessageRoute] = useState(null);
+  const [messageRoute, setMessageRoute] = useState(()=>webWorkspace?parseWorkspaceHash(window.location.hash):null);
   const [unread, setUnread] = useState(0);
   const [messageUnread, setMessageUnread] = useState(() =>
     totalMessageUnread(),
@@ -164,11 +180,14 @@ export default function App() {
   const [incomingCall, setIncomingCall] = useState(null);
   const [activeCall, setActiveCall] = useState(null);
   const incomingCallRef = useRef(null);
-  useMessageAlerts(mfaRequired ? null : session?.user?.id);
-  useMeetupReminders(mfaRequired ? null : session?.user?.id);
-  useMessageReminders(mfaRequired ? null : session?.user?.id);
+  const previousSessionUser=useRef(null);
+  useEffect(()=>{const id=session?.user?.id||null;if(previousSessionUser.current!==id){previousSessionUser.current=id;setActiveCall(null);setIncomingCall(null);setToast(null);stopRingtone();}},[session?.user?.id]);
+  const activeUserId = !mfaRequired && !recovery && !authError && approvedUser===session?.user?.id && profile?.id===session?.user?.id ? session?.user?.id : null;
+  useMessageAlerts(activeUserId);
+  useMeetupReminders(activeUserId);
+  useMessageReminders(activeUserId);
   useEffect(() => {
-    const timer = window.setTimeout(() => setStartupMinimumElapsed(true), 2600);
+    const timer = window.setTimeout(() => setStartupMinimumElapsed(true), webWorkspace ? 100 : 2600);
     return () => window.clearTimeout(timer);
   }, []);
   useEffect(() => {
@@ -203,73 +222,91 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    let active = true;
-    async function apply(next) {
-      if (!active) return;
-      setSession(next);
-      if (next) {
-        const { data } =
-          await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-        if (active)
-          setMfaRequired(
-            data?.nextLevel === "aal2" && data?.currentLevel !== "aal2",
-          );
-      } else setMfaRequired(false);
+    let active = true, revision = 0, initialEvent = false;
+    setAuthError("");
+    setLoading(true);
+    const failed = () => {
+      if(!active)return;
+      setAuthError("CrewDeck could not check your session. Check your connection and retry. Your existing login has not been cleared.");
       setLoading(false);
-    }
-    const authTimeout = window.setTimeout(() => apply(null), 6000);
-    supabase.auth
-      .getSession()
-      .then(({ data }) => apply(data.session))
-      .catch(() => apply(null))
-      .finally(() => window.clearTimeout(authTimeout));
-    const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, next) => {
-        setTimeout(() => apply(next), 0);
-      },
-    );
-    return () => {
-      active = false;
-      window.clearTimeout(authTimeout);
-      listener.subscription.unsubscribe();
     };
-  }, []);
-  useEffect(() => {
-    if (!session?.user) {
-      setProfile(null);
-      return;
-    }
-    ensureProfile(session.user)
-      .then((nextProfile) => {
-        setProfile(nextProfile);
-        if (nextProfile?.needs_profile_review) {
-          setPage("profile");
-          setToast({
-            title: "Review your new profile",
-            message:
-              "CrewDeck imported the name and avatar available from your sign-in provider. You can change them before continuing.",
-            tone: "info",
-          });
+    const authTimeout = window.setTimeout(failed, 10000);
+    async function apply(next,event) {
+      if (!active) return;
+      const current=++revision;
+      try {
+        if(event==="PASSWORD_RECOVERY" && next) setRecovery(true);
+        if(next) {
+          const {data,error}=await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+          if(error||!data)throw error||new Error("Session verification unavailable");
+          if(!active||current!==revision)return;
+          setMfaRequired(data.nextLevel==="aal2"&&data.currentLevel!=="aal2");
+        } else {
+          setMfaRequired(false);setApprovedUser(null);setIncomingCall(null);setActiveCall(null);
         }
-      })
-      .catch(() =>
-        setProfile({
-          id: session.user.id,
-          username:
-            session.user.user_metadata?.username ||
-            session.user.email?.split("@")[0] ||
-            "Crew member",
-          rank: "Crew",
-        }),
-      );
-  }, [session?.user?.id]);
+        if(!active||current!==revision)return;
+        setSession(next);
+        setAuthError("");
+        setLoading(false);
+        window.clearTimeout(authTimeout);
+      } catch { if(active&&current===revision)failed(); }
+    }
+    const {data:listener}=supabase.auth.onAuthStateChange((event,next)=>{
+      if(event==="INITIAL_SESSION")return;
+      initialEvent=true;
+      window.setTimeout(()=>apply(next,event),0);
+    });
+    supabase.auth.getSession().then(({data,error})=>{
+      if(!active||initialEvent)return;
+      if(error && error.name!=="AuthSessionMissingError")failed();
+      else apply(data?.session||null,"INITIAL_SESSION");
+    }).catch(()=>{if(!initialEvent)failed();});
+    return()=>{active=false;window.clearTimeout(authTimeout);listener?.subscription?.unsubscribe();};
+  },[authRetry]);
   useEffect(() => {
-    if (!session?.user?.id) return;
-    loadSupporterPreferences(session.user.id).catch(() => {});
-  }, [session?.user?.id]);
+    let active=true;
+    setProfile(null);setProfileError("");
+    if(!session?.user || mfaRequired || recovery || approvedUser!==session.user.id)return;
+    ensureProfile(session.user).then(nextProfile=>{
+      if(!active)return;
+      if(!nextProfile||nextProfile.id!==session.user.id)throw Error("Profile unavailable");
+      setProfile(nextProfile);
+      if(nextProfile.needs_profile_review){
+        setPage("profile");
+        setToast({title:"Review your new profile",message:"Check the name and avatar available from your sign-in provider.",tone:"info"});
+      }
+    }).catch(()=>{if(active)setProfileError("Your account is signed in, but your crew profile could not be loaded. Retry without signing out.");});
+    return()=>{active=false;};
+  },[session?.user?.id,mfaRequired,recovery,approvedUser,profileRetry]);
+  useEffect(()=>{
+    if(!webWorkspace||!activeUserId||recovery)return;
+    const provider=new URLSearchParams(window.location.search).get("provider");
+    if(provider!=="google")return;
+    try{
+      const target=takeOAuthReturn();
+      const safe=safeReturnPath(target);
+      if(safe){
+        const url=new URL(safe,window.location.origin);
+        if(/\/CrewDeck(?:\.html)?$/i.test(url.pathname)) {
+          const next=parseWorkspaceHash(url.hash);setPage(next.page);setMessageRoute(next);
+          history.replaceState(null,"",url.pathname+workspaceHash(next.page,next));
+        }else window.location.assign(safe);
+      }else history.replaceState(null,"",window.location.pathname+workspaceHash(page,messageRoute));
+    }catch{}
+  },[activeUserId,recovery]);
+  useEffect(()=>{
+    if(!webWorkspace)return;
+    const sync=()=>{const next=parseWorkspaceHash(window.location.hash);setPage(next.page);setMessageRoute(next);setMobileNavOpen(false);};
+    window.addEventListener("popstate",sync);window.addEventListener("hashchange",sync);
+    return()=>{window.removeEventListener("popstate",sync);window.removeEventListener("hashchange",sync);};
+  },[]);
   useEffect(() => {
-    if (!session?.user) return;
-    const userId = session.user.id;
+    if (!activeUserId) return;
+    loadSupporterPreferences(activeUserId).catch(() => {});
+  }, [activeUserId]);
+  useEffect(() => {
+    if (!activeUserId) return;
+    const userId = activeUserId;
     let interval;
     let channel;
     async function refresh() {
@@ -313,7 +350,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", visible);
       if (channel) supabase.removeChannel(channel);
     };
-  }, [session?.user?.id]);
+  }, [activeUserId]);
   useEffect(
     () =>
       window.desktop.onDeepLink((link) => consumeDeepLink(link, setRecovery)),
@@ -395,8 +432,8 @@ export default function App() {
     return () => window.removeEventListener("crewdeck-toast", showToast);
   }, []);
   useEffect(() => {
-    if (!session?.user) return;
-    const userId = session.user.id;
+    if (!activeUserId) return;
+    const userId = activeUserId;
     let alive = true;
     let bootstrapped = false;
     const listeningSince = Date.now() - 2000;
@@ -599,7 +636,12 @@ export default function App() {
       window.removeEventListener("notifications-changed", notificationsChanged);
       supabase.removeChannel(channel);
     };
-  }, [session?.user?.id]);
+  }, [activeUserId]);
+  function syncLocation(nextPage,route){
+    if(!webWorkspace)return;
+    const hash=workspaceHash(nextPage,route);
+    if(location.hash!==hash)history.pushState(null,"",hash);
+  }
   function navigate(value) {
     const next = parseNavigation(value);
     if (next.page === "messages") {
@@ -608,10 +650,11 @@ export default function App() {
     }
     setPage(next.page);
     if (next.page === "messages") setMessageRoute(next);
+    setMobileNavOpen(false);syncLocation(next.page,next);
   }
   function selectPage(nextPage) {
     if (nextPage === "messages") setMessageRoute({ page: "messages" });
-    setPage(nextPage);
+    setPage(nextPage);setMobileNavOpen(false);syncLocation(nextPage,{});
   }
   async function closeIncomingCall(open = false) {
     const item = incomingCallRef.current;
@@ -650,8 +693,9 @@ export default function App() {
     if (open && item?.link) navigate(item.link);
   }
   async function logout() {
-    await supabase.auth.signOut();
-    setPage("introductions");
+    const {error}=await supabase.auth.signOut();
+    if(error){setToast({title:"Could not sign out",message:"Check your connection and retry.",tone:"error"});return;}
+    setPage(webWorkspace?"overview":"introductions");setMessageRoute(null);setMobileNavOpen(false);if(webWorkspace)history.replaceState(null,"","#overview");
   }
   function viewPerson(person) {
     setViewedPerson(person);
@@ -659,8 +703,10 @@ export default function App() {
   }
   const content = useMemo(() => {
     if (!session?.user || !profile) return null;
-    const props = { user: session.user, profile, onNavigate: navigate };
+    const props = { user: session.user, profile, onNavigate: navigate, web:webWorkspace };
     switch (page) {
+      case "overview": return <WorkspaceOverview profile={profile} messageUnread={messageUnread} unread={unread} onSelect={selectPage} activeCall={activeCall} web={webWorkspace}/>;
+      case "calls": return <CallsPage {...props} activeCall={activeCall}/>;
       case "captain":
         return <CaptainPage {...props} />;
       case "control-center":
@@ -737,7 +783,7 @@ export default function App() {
       case "notifications":
         return <NotificationsPage user={session.user} onNavigate={navigate} />;
       case "settings":
-        return <AppSettings user={session.user} />;
+        return <AppSettings user={session.user} web={webWorkspace} />;
       default:
         return <IntroductionsPage {...props} />;
     }
@@ -748,6 +794,7 @@ export default function App() {
     initialPerson,
     messageRoute,
     viewedPerson,
+    messageUnread,unread,activeCall,
   ]);
   if (!startupMinimumElapsed || lock.loading || loading)
     return <StartupScreen />;
@@ -757,44 +804,51 @@ export default function App() {
     ) : (
       <LockScreen />
     );
-  if (recovery)
-    return <ResetPasswordScreen onDone={() => setRecovery(false)} />;
-  if (!session) return <AuthScreen />;
+  const retryCard=(title,message,retry)=><main className="workspace-retry"><section className="workspace-retry-card" role="alert"><h1>{title}</h1><p>{message}</p><button type="button" className="button primary" onClick={retry}>Try again</button></section></main>;
+  if(authError)return retryCard("Connection unavailable",authError,()=>setAuthRetry(n=>n+1));
+  if (recovery&&session) return <ResetPasswordScreen onDone={()=>{
+    setRecovery(false);
+    if(webWorkspace){const safe=safeReturnPath(requestedReturn()); if(safe){const url=new URL(safe,location.origin);if(/\/CrewDeck(?:\.html)?$/i.test(url.pathname)){const next=parseWorkspaceHash(url.hash);setPage(next.page);setMessageRoute(next);history.replaceState(null,"",url.pathname+workspaceHash(next.page,next));}else location.assign(safe);}else history.replaceState(null,"",location.pathname+workspaceHash(page,messageRoute));}
+  }} />;
+  if (!session) return <AuthScreen web={webWorkspace}/>;
   if (mfaRequired)
     return (
       <AuthScreen
         initialMode="mfa"
+        web={webWorkspace}
         onMfaVerified={() => setMfaRequired(false)}
       />
     );
-  if (!profile)
-    return (
-      <div className="boot-screen">
-        <MayuLoader label="Loading your crew profile…" />
-      </div>
-    );
   return (
     <MaintenanceGate>
-      <DeviceApprovalGate user={session.user}>
-        <div className="app-shell">
-          <UpdateOverlay />
+      <DeviceApprovalGate user={session.user} onApproval={reportApproval} web={webWorkspace}>
+        {approvedUser!==session.user.id||profile?.id!==session.user.id
+          ? profileError?retryCard("Profile unavailable",profileError,()=>setProfileRetry(n=>n+1)):<div className="boot-screen"><MayuLoader label="Loading your crew profile." /></div>
+          : <div className="app-shell">
+          {!webWorkspace&&<UpdateOverlay />}
           <InAppDialogHost />
-          <WhatsNew />
+          {!webWorkspace&&<WhatsNew />}
           <PersonalizedOnboarding user={session.user} />
-          <InactivityLock enabled={lock.enabled} />
+          {!webWorkspace&&<InactivityLock enabled={lock.enabled} />}
           <Sidebar
             page={page}
             setPage={selectPage}
             profile={profile}
             onLogout={logout}
             unread={unread}
+            messageUnread={messageUnread}
+            mobileNavOpen={mobileNavOpen}
+            setMobileNavOpen={setMobileNavOpen}
+            web={webWorkspace}
           />
           <main className="main-shell">
             <ConnectivityBanner />
             <header className="topbar">
-              <div className="desktop-drag-region" />
+              <MobileNavToggle open={mobileNavOpen} setOpen={setMobileNavOpen} />
+              {!webWorkspace&&<div className="desktop-drag-region" />}
               <CommunityStatus />
               <div className="topbar-actions">
+                {activeCall&&<button type="button" className="workspace-active-call" onClick={()=>selectPage("calls")} title="Active call" aria-label="Open calls lobby (call ongoing)"><Phone aria-hidden="true"/> <span>Call active</span></button>}
                 <CommandPalette onNavigate={navigate} user={session.user} />
                 <button
                   className={page === "messages" ? "active" : ""}
@@ -891,7 +945,7 @@ export default function App() {
               onClose={() => setActiveCall(null)}
             />
           )}
-        </div>
+        </div>}
       </DeviceApprovalGate>
     </MaintenanceGate>
   );

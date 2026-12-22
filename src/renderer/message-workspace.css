@@ -1,0 +1,74 @@
+/* Scoped to the shared direct/group conversation workspace. */
+.messages-page { container-type: inline-size; min-width: 0; }
+.messages-page .messages-layout { min-width: 0; }
+.messages-page .chat-panel { min-width: 0; min-height: 0; }
+.messages-page .message-stream { padding: 10px 14px; min-height: 0; }
+.messages-page .message-stream .message {
+  width: min(100%, 52rem);
+  margin: 2px 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+}
+.messages-page .message-stream .message.mine { margin-left: 0; background: rgba(88,150,224,.065); box-shadow: none; }
+.messages-page .message-stream .message:hover,
+.messages-page .message-stream .message:focus-within { background: rgba(88,150,224,.12); border-color: rgba(140,200,255,.18); }
+.messages-page .message-sender-line { min-height: 24px; margin-bottom: 2px; }
+.messages-page .message-sender-avatar { width: 24px; height: 24px; flex-basis: 24px; }
+.messages-page .message p { font-size: .86rem; line-height: 1.4; overflow-wrap: anywhere; }
+.messages-page .message-stream .message .message-footer { gap: 7px; flex-wrap: wrap; justify-content: flex-start; }
+.messages-page .message-stream .message .message-actions { margin-left: 0; }
+.messages-page .message time { font-size: .69rem; color: #9eb4cb; margin: 0; }
+.messages-page .message-stream .message .message-actions {
+  display: flex; visibility: visible; opacity: .9; transform: none; gap: 2px;
+}
+.messages-page .message-actions button { width: 29px; height: 27px; color: #d4e7f9; background: transparent; border-color: transparent; }
+.messages-page .message-actions button:hover, .messages-page .message-actions button:focus-visible { background: rgba(95,166,238,.15); border-color: rgba(140,200,255,.36); }
+.messages-page .message-feature-bar { visibility: visible; opacity: .88; pointer-events: auto; transform: none; max-height: none; margin-top: 2px; overflow: visible; flex-wrap: wrap; }
+.messages-page .message:hover .message-feature-bar,
+.messages-page .message:focus-within .message-feature-bar { max-height: none; margin-top: 2px; }
+.messages-page .composer { grid-template-columns: 38px minmax(0,1fr) auto; align-items: end; gap: 6px; padding: 9px; }
+.messages-page .composer > .composer-tools-toggle { grid-column: 1; width: 38px; height: 38px; }
+.messages-page .composer > textarea { grid-column: 2; width: 100%; min-width: 0; min-height: 38px; padding: 8px 10px; font-size: .85rem; line-height: 1.4; }
+.messages-page .composer > .send-button { grid-column: 3; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 38px; padding: 0 12px; font-weight: 700; font-size: .83rem; }
+.messages-page .composer-draft-metrics { grid-column: 1/-1; gap: 5px; padding: 0; }
+.messages-page .composer-draft-metrics button { border: 0; background: transparent; min-height: 24px; padding: 2px 6px; text-decoration: underline; }
+.messages-page .composer-draft-metrics span { font-size: .68rem; }
+.messages-page .conversation-back, .messages-page .members-open, .messages-page .members-back { display: none; }
+.messages-page .chat-header .card-person { min-width: 0; }
+.messages-page .chat-header .card-person h3 { overflow: hidden; text-overflow: ellipsis; }
+.messages-page .chat-header-actions, .messages-page .group-chat-actions { flex-wrap: wrap; }
+@container (max-width: 910px) {
+  .messages-page .messages-layout {
+    grid-template-columns: minmax(0,1fr);
+    gap: 0;
+  }
+  .messages-page .messages-layout[data-pane="chat"] > .conversation-list,
+  .messages-page .messages-layout[data-pane="chat"] > .group-members,
+  .messages-page .messages-layout[data-pane="list"] > .chat-panel,
+  .messages-page .messages-layout[data-pane="list"] > .group-members,
+  .messages-page .messages-layout[data-pane="members"] > .chat-panel,
+  .messages-page .messages-layout[data-pane="members"] > .conversation-list { display: none; }
+  .messages-page .messages-layout > .conversation-list,
+  .messages-page .messages-layout > .chat-panel,
+  .messages-page .messages-layout > .group-members { grid-column: 1; min-width: 0; }
+  .messages-page .conversation-back, .messages-page .members-back {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 34px;
+    padding: 5px 9px; border: 1px solid var(--line); border-radius: 8px;
+    color: #e1f0ff; background: rgba(49,106,161,.2); cursor: pointer;
+  }
+  .messages-page .conversation-back svg, .messages-page .members-back svg { width: 16px; }
+  .messages-page .members-open { display: grid; }
+  .messages-page .chat-header { flex-wrap: wrap; justify-content: flex-start; gap: 7px; padding: 8px; }
+  .messages-page .chat-header .card-person { flex: 1 1 110px; }
+  .messages-page .chat-header-actions, .messages-page .group-chat-actions { margin-left: auto; max-width: 100%; }
+}
+@container (max-width: 460px) {
+  .messages-page .message-stream { padding: 6px; }
+  .messages-page .composer > .send-button { padding-inline: 7px; }
+  .messages-page .composer > .send-button span { display: none; }
+  .messages-page .message-actions button { width: 30px; height: 30px; }
+}
+

@@ -367,6 +367,18 @@ export default function AccountSecurityCenter({ user }) {
                 </button>
               </div>
             )}
+            <div className="account-provider-limited">
+              <span>
+                <strong>VRChat</strong>
+                <small>
+                  VRChat does not offer an approved third-party OAuth
+                  connection. CrewDeck will never ask for your VRChat password,
+                  token, or session data. You can still save a public VRChat
+                  profile link from your Profile page.
+                </small>
+              </span>
+              <b>Manual profile only</b>
+            </div>
           </div>
         </article>
 

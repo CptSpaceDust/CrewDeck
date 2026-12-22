@@ -68,7 +68,8 @@ test("desktop and web messaging expose the phase-two composer improvements", () 
 
   assert.match(composer, /message_drafts/);
   assert.match(composer, /Paste as plain text/);
-  assert.match(composer, /Preview formatting/);
+  assert.match(composer, /Preview message formatting/);
+  assert.match(composer, /aria-pressed=\{formattingPreview\}/);
   assert.match(composer, /pending-attachment-order/);
   assert.match(composer, /Spelling language/);
   assert.match(composer, /Share when I.m typing/);

@@ -1490,6 +1490,18 @@ export default function MessageComposer({
             }
           }}
         />
+        <button
+          className="send-button"
+          disabled={
+            busy ||
+            Boolean(queuedDelivery) ||
+            (!draft.trim() && !pendingAttachments.length) ||
+            slowModeSeconds > 0
+          }
+          aria-label="Send message"
+        >
+          <Send /><span>Send</span>
+        </button>
         <div className="composer-draft-metrics" aria-live="polite">
           <span>
             {draft.trim() ? draft.trim().split(/\s+/).length : 0} words ·{" "}
@@ -1499,8 +1511,9 @@ export default function MessageComposer({
             type="button"
             onClick={() => setFormattingPreview((value) => !value)}
             aria-pressed={formattingPreview}
+            title="Preview message formatting"
           >
-            {formattingPreview ? "Hide preview" : "Preview formatting"}
+            {formattingPreview ? "Hide preview" : "Preview"}
           </button>
         </div>
         {formattingPreview && draft && (
@@ -1571,18 +1584,6 @@ export default function MessageComposer({
               />
             ) : null;
           })()}
-        <button
-          className="send-button"
-          disabled={
-            busy ||
-            Boolean(queuedDelivery) ||
-            (!draft.trim() && !pendingAttachments.length) ||
-            slowModeSeconds > 0
-          }
-          aria-label="Send message"
-        >
-          <Send />
-        </button>
         {deliveryOpen && (
           <div
             className="composer-delivery-controls"
@@ -1810,7 +1811,7 @@ export default function MessageComposer({
         </section>
       )}
       <details className="message-format-help">
-        <summary>Message formatting · {draft.length} / 900</summary>
+        <summary>Formatting shortcuts</summary>
         <p>
           <code>*italic*</code> · <code>||bold||</code> ·{" "}
           <code>**bold italic**</code>

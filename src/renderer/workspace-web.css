@@ -1,0 +1,24 @@
+/* Browser entry uses the exact same React UI, not a nested web page. */
+.workspace-overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:14px;margin:20px 0}
+.workspace-overview-card{display:flex;align-items:center;gap:14px;text-align:left;min-height:98px;padding:18px;border:1px solid #2b4766;border-radius:14px;background:linear-gradient(145deg,#132237,#0d1728);color:#edf5ff;cursor:pointer}
+.workspace-overview-card:hover{background:#1d304d;border-color:#69abe7}
+.workspace-overview-card:focus-visible{outline:2px solid #8bd0ff;outline-offset:3px}
+.workspace-overview-card>svg{flex:0 0 29px;color:#82c7ff}
+.workspace-overview-card>span{display:grid;gap:7px;min-width:0}
+.workspace-overview-card strong{font-size:17px}
+.workspace-overview-card small{font-size:13px;color:#b2c5dc;line-height:1.4}
+.workspace-retry{min-height:100dvh;display:grid;place-items:center;padding:22px}
+.workspace-retry-card{width:min(100%,470px);background:#111e32;border:1px solid #354d68;border-radius:18px;padding:28px;display:grid;gap:12px}
+.workspace-retry-card h1{font-size:24px;margin:0}
+.workspace-retry-card p{margin:0;color:#bfd0e5}
+html[data-crewdeck-surface="web"] .desktop-drag-region{display:none}
+html[data-crewdeck-surface="web"] .desktop-titlebar,html[data-crewdeck-surface="web"] .window-titlebar{display:none!important}
+html[data-crewdeck-surface="web"] .app-shell{--crewdeck-titlebar-height:0px;margin-top:0!important;padding-top:0;height:100dvh;min-height:100dvh}
+html[data-crewdeck-surface="web"] .topbar{-webkit-app-region:no-drag}
+html[data-crewdeck-surface="web"] .sidebar,html[data-crewdeck-surface="web"] .main-shell{min-height:0}
+html[data-crewdeck-surface="web"] .content-shell{overscroll-behavior:contain}
+@media(max-width:600px){.workspace-overview-card{min-height:76px;padding:12px}.workspace-retry-card{padding:20px}}
+.workspace-active-call{display:flex;gap:6px;align-items:center;color:#a5efc4!important;border-color:#346b54!important;background:#164136!important}
+@media(max-width:600px){.workspace-active-call span{display:none}}
+
+html[data-crewdeck-surface="web"] .app-shell::before{display:none!important;content:none}

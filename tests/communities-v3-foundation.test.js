@@ -164,7 +164,12 @@ test("desktop and integrated web expose the shared community workspace", () => {
   assert.match(token, /community_stage_speaker_grants/);
   assert.match(webCall, /community_channel_id/);
   assert.match(webCall, /Speaker access granted/);
-  assert.match(shell, /Communities\.html\?crewdeck_embed=1/);
+  assert.match(shell,/data-crewdeck-surface="web"/);
+  assert.match(shell,/id="root"/);
+  assert.doesNotMatch(shell,/<iframe\b/i);
+  assert.match(shell,/\/crewdeck-app\/assets\//);
+  assert.match(app,/case "communities":[\s\S]*?<CommunitiesHubPage/);
+  assert.match(read("app/scripts/build-web.cjs"),/CrewDeck\.html/);
 });
 
 test("duplicate reports stay separate while staff can group their review", () => {

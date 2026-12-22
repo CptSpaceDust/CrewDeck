@@ -4,6 +4,7 @@ import App from "./App";
 import VisualQaScreen from "./components/VisualQaScreen";
 import "./styles.css";
 import "./space-glass.css";
+import "./workspace-web.css";
 import { applyPreferences } from "./lib/preferences";
 
 class RootErrorBoundary extends Component {
@@ -63,6 +64,11 @@ if (!window.desktop) {
     onNavigate: () => () => {},
     onDeepLink: () => () => {},
     onTrayPresence: () => () => {},
+    notifications: { getStatus: async () => ({supported:false,permission:"unsupported"}), test: async()=>({ok:false,error:"Use the Windows app for system alerts."}) },
+    system: { getStartup: async()=>({enabled:false,supported:false}), getInstallInfo: async()=>null, setStartup: async()=>({ok:false,error:"Desktop only"}), getPowerState:async()=>({onBattery:false}), onPowerState:()=>()=>{} },
+    globalPtt: { enable: async()=>({ok:false,error:"Global shortcuts require the Windows app."}), onToggle:()=>()=>{} },
+    badges: {setUnread:()=>{}},
+    repair: async()=>({ok:false,error:"Desktop only"}),
     updater: {
       getState: async () => ({
         status: "unavailable",

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import "./AppSettings.css";
 import {
   Bell,
+  Search,
+  ChevronRight,
   Download,
   LockKeyhole,
   Mic2,
@@ -287,7 +290,44 @@ function AudioDevices({ preferences, preference }) {
   );
 }
 
-export default function AppSettings({ user }) {
+const categories = [
+  { id: "account", label: "Account", description: "Friend preferences, moderation history and account support." },
+  { id: "privacy", label: "Privacy & Security", description: "Sign-in and recovery, trusted contacts and protecting your session." },
+  { id: "audio", label: "Audio & Video", description: "Call devices, microphone, speakers and voice processing." },
+  { id: "notifications", label: "Notifications", description: "Sounds, alerts, previews and quiet hours." },
+  { id: "appearance", label: "Appearance", description: "Theme, readability, motion and optional supporter styling." },
+  { id: "desktop", label: "Desktop behavior", description: "Startup, background behavior, updates and diagnostics." },
+];
+const settingKeywords = {
+  security: "account sign-in login email google password recovery codes two factor authentication 2fa mfa devices session approval blocked accounts export pause sign-out privacy security",
+  friends: "friends discovery recommendations activity feed meetup presets badges interests favorite games onboarding",
+  appeals: "moderation appeals restrictions history",
+  support: "account support deletion recovery Discord privacy policy",
+  contact: "privacy who may message call mention invite friend requests suspicious links trusted contacts temporary pause communication boundaries",
+  pin: "app lock pin background inactivity timeout lock now",
+  audio: "calls audio video hardware microphone speaker input output devices testing push to talk key backup gain threshold sensitivity noise suppression echo cancellation voice arrival reminder",
+  notifications: "notifications alerts windows ring incoming calls reactions message bursts bundle hide contents previews notification sound volume placement quiet hours reminder meetup",
+  appearance: "appearance accessibility glass strength theme accent interface size message text reading width message spacing motion intensity dyslexia font effects bandwidth compact contrast focus outlines underline links large controls transparency colorblind status audio captions",
+  supporter: "supporter customization cosmetics profile border background pattern accent status icon entrance animation navigation loading interface sound message gradient chat background typing send animation timestamp date divider unread reaction notification center ringtone call theme calendar event card invitation accessibility decorative sound",
+  diagnostics: "connection diagnostics internet session database messaging voice realtime notification hardware service status",
+  startup: "windows startup launch page background messages calls global push to talk tray repair local cache",
+  updates: "app updates installed version edition check download restart install",
+  download: "desktop app windows startup tray download install",
+};
+function matchesSetting(query, category, key) {
+  const haystack = (category.label + " " + settingKeywords[key]).toLowerCase();
+  return query.toLowerCase().trim().split(/\s+/).filter(Boolean).every(word => haystack.includes(word));
+}
+export default function AppSettings({ user, web = false }) {
+  const [category, setCategory] = useState("account");
+  const [query, setQuery] = useState("");
+  const [supporterOpen, setSupporterOpen] = useState(false);
+  const searching = !!query.trim();
+  function visible(id, key) {
+    const group = categories.find(item => item.id === id);
+    return searching ? matchesSetting(query, group, key) : category === id;
+  }
+
   const [accountMessage, setAccountMessage] = useState("");
   const [diagnostics, setDiagnostics] = useState([]);
   const [diagnosing, setDiagnosing] = useState(false);
@@ -332,12 +372,14 @@ export default function AppSettings({ user }) {
   });
   const [installInfo, setInstallInfo] = useState(null);
   useEffect(() => {
+    if (!web) {
     window.desktop.appLock.getState().then(setSettings);
     window.desktop.notifications.getStatus().then(setNotificationStatus);
     window.desktop.system
       .getStartup()
       .then((value) => setStartup(Boolean(value.enabled)));
     window.desktop.system.getInstallInfo?.().then(setInstallInfo);
+    }
     setPreferences(getPreferences());
     if (user?.id) {
       supabase
@@ -456,6 +498,7 @@ export default function AppSettings({ user }) {
     }
   }
   useEffect(() => {
+    if (web) return;
     window.desktop.updater.getState().then(setUpdate);
     return window.desktop.updater.onState(setUpdate);
   }, []);
@@ -598,6 +641,7 @@ export default function AppSettings({ user }) {
           detail: error.message,
         });
       }
+      if (!web) {
       const alerts = await window.desktop.notifications.getStatus();
       checks.push({
         name: "Windows alerts",
@@ -606,6 +650,7 @@ export default function AppSettings({ user }) {
           ? "Available"
           : "Unavailable in Windows settings",
       });
+      }
       checks.push({
         name: "Maintenance mode",
         ok: !services.data?.maintenance_enabled,
@@ -629,25 +674,23 @@ export default function AppSettings({ user }) {
       setDiagnosing(false);
     }
   }
+  const available = (key) => key === "download" ? web : !web || !["pin", "startup", "updates"].includes(key);
+  const currentCategory = categories.find(item => item.id === category);
+  const entries = [["account", "friends"], ["account", "appeals"], ["account", "support"], ["privacy", "security"], ["privacy", "contact"], ["privacy", "pin"], ["audio", "audio"], ["notifications", "notifications"], ["appearance", "appearance"], ["appearance", "supporter"], ["desktop", "diagnostics"], ["desktop", "startup"], ["desktop", "updates"], ["desktop", "download"]];
+  const results = entries.filter(([group, key]) => available(key) && visible(group, key));
   return (
-    <div className="page settings-page">
-      <PageHeader
-        eyebrow="Desktop settings"
-        title="Settings that matter"
-        description="Personalize CrewDeck, choose how calls sound, and manage privacy and desktop behavior."
-      />
-      <SupporterCustomization user={user} />
-      <div className="settings-grid">
-        <div className="settings-group-heading">
-          <span>01</span>
-          <div>
-            <h2>Friends & discovery</h2>
-            <p>
-              Private connections, recommendations, activity, and meetup
-              shortcuts.
-            </p>
-          </div>
-        </div>
+    <div className="page settings-page organized-settings">
+      <PageHeader eyebrow="Preferences" title="Settings" description="Make CrewDeck work the way you want." />
+      <div className="settings-navigation">
+        <label className="settings-search"><Search size={17} /><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search settings" aria-label="Search settings" /></label>
+        <nav aria-label="Settings categories">
+          {categories.map(item => <button key={item.id} type="button" aria-current={!searching && category === item.id ? "page" : undefined} onClick={() => { setCategory(item.id); setQuery(""); }}>{item.label}</button>)}
+        </nav>
+      </div>
+      <h2 className="settings-category-title">{searching ? "Search results" : currentCategory.label}</h2>
+      <p className="settings-category-description" aria-live="polite">{searching ? (results.length ? `${results.length} matching sections` : "No matching settings. Try another search or choose a category.") : currentCategory.description}</p>
+      <div className="settings-grid organized-settings-content">
+        {available("friends") && <div className="settings-section" hidden={!visible("account", "friends")}>
         <section className="panel settings-panel settings-panel-wide friend-settings-panel">
           <div className="section-icon">
             <UserPlus />
@@ -820,13 +863,549 @@ export default function AppSettings({ user }) {
             )}
           </form>
         </section>
-        <div className="settings-group-heading">
-          <span>02</span>
-          <div>
-            <h2>Look & privacy</h2>
-            <p>How CrewDeck feels and how it protects your session.</p>
+        </div>}
+        {available("appeals") && <div className="settings-section" hidden={!visible("account", "appeals")}>
+        {user && <MyModerationAppeals user={user} />}
+        </div>}
+        {available("support") && <div className="settings-section" hidden={!visible("account", "support")}>
+        <section className="panel settings-panel">
+          <div className="section-icon">
+            <UserPlus />
           </div>
-        </div>
+          <h2>Account support</h2>
+          <p>
+            For account deletion, recovery, or a private problem, open a Captain
+            support ticket in Discord.
+          </p>
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() =>
+              window.desktop.openExternal("https://discord.gg/Gk3YRYmMfA")
+            }
+          >
+            Open Discord support
+          </button>
+          <button
+            className="button secondary"
+            type="button"
+            onClick={() =>
+              window.desktop.openExternal(
+                "https://cptspacedust.com/Privacy.html",
+              )
+            }
+          >
+            <LockKeyhole /> Read privacy policy
+          </button>
+        </section>
+        </div>}
+        {available("security") && <div className="settings-section" hidden={!visible("privacy", "security")}>
+        {user && <AccountSecurityCenter user={user} />}
+        </div>}
+        {available("contact") && <div className="settings-section" hidden={!visible("privacy", "contact")}>
+        <section className="panel settings-panel settings-panel-wide privacy-checkup-panel">
+          <div className="section-icon">
+            <LockKeyhole />
+          </div>
+          <h2>Privacy checkup</h2>
+          <p>
+            Review who can reach you. Trusted contacts can pass stricter
+            friend-only settings.
+          </p>
+          <form
+            className="privacy-checkup-grid"
+            onSubmit={saveInteractionPreferences}
+          >
+            {[
+              ["messages_from", "Message me"],
+              ["calls_from", "Call me"],
+              ["invites_from", "Invite me"],
+              ["mentions_from", "Mention me"],
+            ].map(([key, label]) => (
+              <Field label={`Who may ${label.toLowerCase()}?`} key={key}>
+                <select
+                  value={interactionPreferences[key]}
+                  onChange={(event) =>
+                    setInteractionPreferences((current) => ({
+                      ...current,
+                      [key]: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="everyone">Everyone</option>
+                  <option value="nobody">Nobody</option>
+                </select>
+              </Field>
+            ))}
+            <Field label="Who may add me as a friend?">
+              <select
+                value={interactionPreferences.friend_requests_from}
+                onChange={(event) =>
+                  setInteractionPreferences((current) => ({
+                    ...current,
+                    friend_requests_from: event.target.value,
+                  }))
+                }
+              >
+                <option value="everyone">Everyone</option>
+                <option value="friends_of_friends">Friends of friends</option>
+                <option value="nobody">Nobody</option>
+              </select>
+            </Field>
+            <label className="check-field">
+              <input
+                type="checkbox"
+                checked={interactionPreferences.warn_suspicious_links}
+                onChange={(event) =>
+                  setInteractionPreferences((current) => ({
+                    ...current,
+                    warn_suspicious_links: event.target.checked,
+                  }))
+                }
+              />
+              <span>Warn before opening suspicious or misleading links</span>
+            </label>
+            <button className="button primary">Save privacy choices</button>
+            {privacyMessage && <p className="form-message">{privacyMessage}</p>}
+          </form>
+          <div className="privacy-contact-manager">
+            <form className="privacy-contact-card" onSubmit={addTrustedContact}>
+              <h3>Trusted contacts</h3>
+              <p>
+                Allow selected people through trusted-only contact settings.
+              </p>
+              <Field label="Crew member">
+                <select name="target_id" required>
+                  <option value="">Choose a crew member</option>
+                  {privacyCrew.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.username}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <button className="button secondary">Add trusted contact</button>
+              <div className="privacy-contact-chips">
+                {trustedContacts.map((item) => (
+                  <button
+                    type="button"
+                    key={item.trusted_user_id}
+                    onClick={async () => {
+                      await supabase
+                        .from("trusted_contacts")
+                        .delete()
+                        .eq("owner_id", user.id)
+                        .eq("trusted_user_id", item.trusted_user_id);
+                      refreshPrivacyContacts();
+                    }}
+                  >
+                    {privacyCrew.find(
+                      (person) => person.id === item.trusted_user_id,
+                    )?.username || "Crew member"}{" "}
+                    ×
+                  </button>
+                ))}
+              </div>
+            </form>
+            <form className="privacy-contact-card" onSubmit={pauseContact}>
+              <h3>Temporary contact pause</h3>
+              <p>
+                Pause calls, messages, mentions, and invitations from one
+                person.
+              </p>
+              <Field label="Crew member">
+                <select name="target_id" required>
+                  <option value="">Choose a crew member</option>
+                  {privacyCrew.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.username}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Pause for">
+                <select name="days">
+                  <option value="1">1 day</option>
+                  <option value="7">7 days</option>
+                  <option value="30">30 days</option>
+                </select>
+              </Field>
+              <button className="button secondary">Pause contact</button>
+              <div className="privacy-contact-chips">
+                {boundaries.map((item) => (
+                  <button
+                    type="button"
+                    key={item.target_id}
+                    onClick={async () => {
+                      await supabase
+                        .from("communication_boundaries")
+                        .delete()
+                        .eq("owner_id", user.id)
+                        .eq("target_id", item.target_id);
+                      refreshPrivacyContacts();
+                    }}
+                  >
+                    {privacyCrew.find((person) => person.id === item.target_id)
+                      ?.username || "Crew member"}{" "}
+                    · {new Date(item.paused_until).toLocaleDateString()} ×
+                  </button>
+                ))}
+              </div>
+            </form>
+          </div>
+        </section>
+        </div>}
+        {available("pin") && <div className="settings-section" hidden={!visible("privacy", "pin")}>
+        <section className="panel settings-panel">
+          <div className="section-icon">
+            <LockKeyhole />
+          </div>
+          <h2>App lock with PIN</h2>
+          <p>
+            The PIN never leaves this computer and is stored as a salted one-way
+            hash.
+          </p>
+          <form onSubmit={save}>
+            {settings.enabled && (
+              <Field label="Current PIN">
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  value={current}
+                  onChange={(e) =>
+                    setCurrent(e.target.value.replace(/\D/g, ""))
+                  }
+                  required
+                />
+              </Field>
+            )}
+            <Field label="New PIN">
+              <input
+                type="password"
+                inputMode="numeric"
+                minLength="4"
+                maxLength="8"
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                required
+              />
+            </Field>
+            <Field label="Confirm PIN">
+              <input
+                type="password"
+                inputMode="numeric"
+                minLength="4"
+                maxLength="8"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ""))}
+                required
+              />
+            </Field>
+            <div className="button-row">
+              <button className="button primary">
+                {settings.enabled ? "Change PIN" : "Enable app lock"}
+              </button>
+              {settings.enabled && (
+                <button
+                  className="button danger"
+                  type="button"
+                  onClick={disable}
+                >
+                  Disable
+                </button>
+              )}
+            </div>
+          </form>
+          <div className="settings-lock-rules">
+            <Field label="Lock after app is in the background">
+              <select
+                value={settings.timeoutMinutes}
+                disabled={!settings.enabled}
+                onChange={(event) => setTimeoutMinutes(event.target.value)}
+              >
+                <option value="1">1 minute</option>
+                <option value="5">5 minutes</option>
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+              </select>
+            </Field>
+            <Field label="Lock after no activity">
+              <select
+                value={preferences.inactivityLockMinutes}
+                disabled={!settings.enabled}
+                onChange={(event) =>
+                  preference(
+                    "inactivityLockMinutes",
+                    Number(event.target.value),
+                  )
+                }
+              >
+                <option value="0">Never</option>
+                <option value="1">1 minute</option>
+                <option value="5">5 minutes</option>
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+              </select>
+            </Field>
+          </div>
+          <button
+            className="button secondary"
+            type="button"
+            disabled={!settings.enabled}
+            onClick={() => window.desktop.appLock.lockNow()}
+          >
+            Lock now
+          </button>
+          {message && <p className="form-message">{message}</p>}
+        </section>
+        </div>}
+        {available("audio") && <div className="settings-section" hidden={!visible("audio", "audio")}>
+        <AudioDevices preferences={preferences} preference={preference} />
+        </div>}
+        {available("notifications") && <div className="settings-section" hidden={!visible("notifications", "notifications")}>
+        <section className="panel settings-panel settings-panel-wide">
+          <div className="section-icon">
+            <Bell />
+          </div>
+          <h2>Notifications</h2>
+          <p>
+            Control alerts, sounds, quiet hours, and meetup reminders.
+          </p>
+          {!web && <p className="micro-copy">
+            Alerts and incoming-call sounds stay active while the app is locked.
+            You can optionally hide their details until you enter your PIN.
+          </p>}
+          {!web && notificationStatus && !notificationStatus.supported && (
+            <div className="notification-health blocked">
+              <Bell />
+              <span>
+                <strong>Windows notifications are unavailable</strong>
+                <small>
+                  Check Windows notification permissions for CrewDeck.
+                </small>
+              </span>
+            </div>
+          )}
+          <div className="settings-toggle-grid">
+            {!web && <label className="check-field">
+              <input
+                type="checkbox"
+                checked={preferences.desktopNotifications}
+                onChange={(event) =>
+                  preference("desktopNotifications", event.target.checked)
+                }
+              />
+              <span>Show Windows notifications</span>
+            </label>}
+            <label className="check-field">
+              <input
+                type="checkbox"
+                checked={preferences.callNotifications !== false}
+                onChange={(event) =>
+                  preference("callNotifications", event.target.checked)
+                }
+              />
+              <span>Notify and ring for incoming calls</span>
+            </label>
+            <label className="check-field">
+              <input
+                type="checkbox"
+                checked={preferences.reactionNotifications !== false}
+                onChange={(event) =>
+                  preference("reactionNotifications", event.target.checked)
+                }
+              />
+              <span>Notify when someone reacts to my message</span>
+            </label>
+            <label className="check-field">
+              <input
+                type="checkbox"
+                checked={preferences.notificationBundling !== false}
+                onChange={(event) =>
+                  preference("notificationBundling", event.target.checked)
+                }
+              />
+              <span>Bundle message bursts into one notification</span>
+            </label>
+            <label className="check-field">
+              <input
+                type="checkbox"
+                checked={Boolean(preferences.privateNotificationPreviews)}
+                onChange={(event) =>
+                  preference(
+                    "privateNotificationPreviews",
+                    event.target.checked,
+                  )
+                }
+              />
+              <span>Hide message contents in notification previews</span>
+            </label>
+            <label className="check-field">
+              <input
+                type="checkbox"
+                checked={preferences.messageNotifications}
+                disabled={!web && !preferences.desktopNotifications}
+                onChange={(event) =>
+                  preference("messageNotifications", event.target.checked)
+                }
+              />
+              <span>Notify for messages I am not viewing</span>
+            </label>
+            {!web && <label className="check-field">
+              <input
+                type="checkbox"
+                checked={preferences.hideNotificationContentWhenLocked}
+                disabled={!web && !preferences.desktopNotifications}
+                onChange={(event) =>
+                  preference(
+                    "hideNotificationContentWhenLocked",
+                    event.target.checked,
+                  )
+                }
+              />
+              <span>Hide notification details while app is locked</span>
+            </label>}
+          </div>
+          <label className="check-field">
+            <input
+              type="checkbox"
+              checked={preferences.notificationSound}
+              onChange={(event) =>
+                preference("notificationSound", event.target.checked)
+              }
+            />
+            <span>Play notification sounds</span>
+          </label>
+          <Field label="Sound volume">
+            <div className="settings-range">
+              <Volume2 />
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={preferences.notificationVolume}
+                disabled={!preferences.notificationSound}
+                onChange={(event) =>
+                  preference("notificationVolume", Number(event.target.value))
+                }
+              />
+              <span>{preferences.notificationVolume}%</span>
+            </div>
+          </Field>
+          <div className="form-grid">
+            <Field label="Notification sound">
+              <select
+                value={preferences.notificationSoundStyle || "standard"}
+                disabled={!preferences.notificationSound}
+                onChange={(event) =>
+                  preference("notificationSoundStyle", event.target.value)
+                }
+              >
+                <option value="standard">CrewDeck standard</option>
+                <option value="soft">Soft orbit</option>
+                <option value="signal">Bright signal</option>
+              </select>
+            </Field>
+            <Field label="In-app alert placement">
+              <select
+                value={preferences.notificationPlacement || "bottom-right"}
+                onChange={(event) =>
+                  preference("notificationPlacement", event.target.value)
+                }
+              >
+                <option value="bottom-right">Bottom right</option>
+                <option value="top-right">Top right</option>
+                <option value="top-left">Top left</option>
+                <option value="bottom-left">Bottom left</option>
+              </select>
+            </Field>
+          </div>
+          <div className="button-row">
+            <button
+              className="button secondary"
+              type="button"
+              disabled={!preferences.notificationSound}
+              onClick={() =>
+                playNotificationSound({
+                  force: true,
+                  outputDeviceId: preferences.audioOutputDeviceId,
+                })
+              }
+            >
+              <Volume2 /> Play sound
+            </button>
+            {!web &&             <button
+              className="button secondary"
+              type="button"
+              disabled={!notificationStatus?.supported}
+              onClick={testWindowsNotification}
+            >
+              <Bell /> Send test notification
+            </button>}
+          </div>
+          <label className="check-field">
+            <input
+              type="checkbox"
+              checked={preferences.quietHours}
+              onChange={(event) =>
+                preference("quietHours", event.target.checked)
+              }
+            />
+            <span>Use quiet hours</span>
+          </label>
+          {preferences.quietHours && (
+            <div className="form-grid">
+              <Field label="Quiet from">
+                <input
+                  type="time"
+                  value={preferences.quietStart}
+                  onChange={(event) =>
+                    preference("quietStart", event.target.value)
+                  }
+                />
+              </Field>
+              <Field label="Until">
+                <input
+                  type="time"
+                  value={preferences.quietEnd}
+                  onChange={(event) =>
+                    preference("quietEnd", event.target.value)
+                  }
+                />
+              </Field>
+            </div>
+          )}
+          <label className="check-field">
+            <input
+              type="checkbox"
+              checked={preferences.meetupReminders}
+              onChange={(event) =>
+                preference("meetupReminders", event.target.checked)
+              }
+            />
+            <span>Remind me before approved meetups</span>
+          </label>
+          <Field label="Reminder time">
+            <select
+              value={preferences.reminderMinutes}
+              disabled={!preferences.meetupReminders}
+              onChange={(event) =>
+                preference("reminderMinutes", Number(event.target.value))
+              }
+            >
+              <option value="5">5 minutes before</option>
+              <option value="15">15 minutes before</option>
+              <option value="30">30 minutes before</option>
+              <option value="60">1 hour before</option>
+              <option value="1440">1 day before</option>
+            </select>
+          </Field>
+          {notificationMessage && (
+            <p className="form-message">{notificationMessage}</p>
+          )}
+        </section>
+        </div>}
+        {available("appearance") && <div className="settings-section" hidden={!visible("appearance", "appearance")}>
         <section className="panel settings-panel">
           <div className="section-icon">
             <SlidersHorizontal />
@@ -1055,517 +1634,14 @@ export default function AppSettings({ user }) {
             <span>Show a visual caption when CrewDeck plays an audio cue</span>
           </label>
         </section>
-        <section className="panel settings-panel">
-          <div className="section-icon">
-            <LockKeyhole />
-          </div>
-          <h2>App lock with PIN</h2>
-          <p>
-            The PIN never leaves this computer and is stored as a salted one-way
-            hash.
-          </p>
-          <form onSubmit={save}>
-            {settings.enabled && (
-              <Field label="Current PIN">
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  value={current}
-                  onChange={(e) =>
-                    setCurrent(e.target.value.replace(/\D/g, ""))
-                  }
-                  required
-                />
-              </Field>
-            )}
-            <Field label="New PIN">
-              <input
-                type="password"
-                inputMode="numeric"
-                minLength="4"
-                maxLength="8"
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-                required
-              />
-            </Field>
-            <Field label="Confirm PIN">
-              <input
-                type="password"
-                inputMode="numeric"
-                minLength="4"
-                maxLength="8"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ""))}
-                required
-              />
-            </Field>
-            <div className="button-row">
-              <button className="button primary">
-                {settings.enabled ? "Change PIN" : "Enable app lock"}
-              </button>
-              {settings.enabled && (
-                <button
-                  className="button danger"
-                  type="button"
-                  onClick={disable}
-                >
-                  Disable
-                </button>
-              )}
-            </div>
-          </form>
-          <div className="settings-lock-rules">
-            <Field label="Lock after app is in the background">
-              <select
-                value={settings.timeoutMinutes}
-                disabled={!settings.enabled}
-                onChange={(event) => setTimeoutMinutes(event.target.value)}
-              >
-                <option value="1">1 minute</option>
-                <option value="5">5 minutes</option>
-                <option value="15">15 minutes</option>
-                <option value="30">30 minutes</option>
-              </select>
-            </Field>
-            <Field label="Lock after no activity">
-              <select
-                value={preferences.inactivityLockMinutes}
-                disabled={!settings.enabled}
-                onChange={(event) =>
-                  preference(
-                    "inactivityLockMinutes",
-                    Number(event.target.value),
-                  )
-                }
-              >
-                <option value="0">Never</option>
-                <option value="1">1 minute</option>
-                <option value="5">5 minutes</option>
-                <option value="15">15 minutes</option>
-                <option value="30">30 minutes</option>
-              </select>
-            </Field>
-          </div>
-          <button
-            className="button secondary"
-            type="button"
-            disabled={!settings.enabled}
-            onClick={() => window.desktop.appLock.lockNow()}
-          >
-            Lock now
-          </button>
-          {message && <p className="form-message">{message}</p>}
-        </section>
-        <div className="settings-group-heading">
-          <span>03</span>
-          <div>
-            <h2>Calls & account</h2>
-            <p>Audio hardware, voice processing, and moderation history.</p>
-          </div>
-        </div>
-        <AudioDevices preferences={preferences} preference={preference} />
-        {user && <MyModerationAppeals user={user} />}
-        <div className="settings-group-heading">
-          <span>04</span>
-          <div>
-            <h2>Alerts & desktop</h2>
-            <p>Notification behavior, startup, and app updates.</p>
-          </div>
-        </div>
-        <section className="panel settings-panel settings-panel-wide">
-          <div className="section-icon">
-            <Bell />
-          </div>
-          <h2>Notifications</h2>
-          <p>
-            Control Windows alerts, sounds, quiet hours, and meetup reminders.
-          </p>
-          <p className="micro-copy">
-            Alerts and incoming-call sounds stay active while the app is locked.
-            You can optionally hide their details until you enter your PIN.
-          </p>
-          {notificationStatus && !notificationStatus.supported && (
-            <div className="notification-health blocked">
-              <Bell />
-              <span>
-                <strong>Windows notifications are unavailable</strong>
-                <small>
-                  Check Windows notification permissions for CrewDeck.
-                </small>
-              </span>
-            </div>
-          )}
-          <div className="settings-toggle-grid">
-            <label className="check-field">
-              <input
-                type="checkbox"
-                checked={preferences.desktopNotifications}
-                onChange={(event) =>
-                  preference("desktopNotifications", event.target.checked)
-                }
-              />
-              <span>Show Windows notifications</span>
-            </label>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                checked={preferences.callNotifications !== false}
-                onChange={(event) =>
-                  preference("callNotifications", event.target.checked)
-                }
-              />
-              <span>Notify and ring for incoming calls</span>
-            </label>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                checked={preferences.reactionNotifications !== false}
-                onChange={(event) =>
-                  preference("reactionNotifications", event.target.checked)
-                }
-              />
-              <span>Notify when someone reacts to my message</span>
-            </label>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                checked={preferences.notificationBundling !== false}
-                onChange={(event) =>
-                  preference("notificationBundling", event.target.checked)
-                }
-              />
-              <span>Bundle message bursts into one notification</span>
-            </label>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                checked={Boolean(preferences.privateNotificationPreviews)}
-                onChange={(event) =>
-                  preference(
-                    "privateNotificationPreviews",
-                    event.target.checked,
-                  )
-                }
-              />
-              <span>Hide message contents in notification previews</span>
-            </label>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                checked={preferences.messageNotifications}
-                disabled={!preferences.desktopNotifications}
-                onChange={(event) =>
-                  preference("messageNotifications", event.target.checked)
-                }
-              />
-              <span>Notify for messages I am not viewing</span>
-            </label>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                checked={preferences.hideNotificationContentWhenLocked}
-                disabled={!preferences.desktopNotifications}
-                onChange={(event) =>
-                  preference(
-                    "hideNotificationContentWhenLocked",
-                    event.target.checked,
-                  )
-                }
-              />
-              <span>Hide notification details while app is locked</span>
-            </label>
-          </div>
-          <label className="check-field">
-            <input
-              type="checkbox"
-              checked={preferences.notificationSound}
-              onChange={(event) =>
-                preference("notificationSound", event.target.checked)
-              }
-            />
-            <span>Play notification sounds</span>
-          </label>
-          <Field label="Sound volume">
-            <div className="settings-range">
-              <Volume2 />
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={preferences.notificationVolume}
-                disabled={!preferences.notificationSound}
-                onChange={(event) =>
-                  preference("notificationVolume", Number(event.target.value))
-                }
-              />
-              <span>{preferences.notificationVolume}%</span>
-            </div>
-          </Field>
-          <div className="form-grid">
-            <Field label="Notification sound">
-              <select
-                value={preferences.notificationSoundStyle || "standard"}
-                disabled={!preferences.notificationSound}
-                onChange={(event) =>
-                  preference("notificationSoundStyle", event.target.value)
-                }
-              >
-                <option value="standard">CrewDeck standard</option>
-                <option value="soft">Soft orbit</option>
-                <option value="signal">Bright signal</option>
-              </select>
-            </Field>
-            <Field label="In-app alert placement">
-              <select
-                value={preferences.notificationPlacement || "bottom-right"}
-                onChange={(event) =>
-                  preference("notificationPlacement", event.target.value)
-                }
-              >
-                <option value="bottom-right">Bottom right</option>
-                <option value="top-right">Top right</option>
-                <option value="top-left">Top left</option>
-                <option value="bottom-left">Bottom left</option>
-              </select>
-            </Field>
-          </div>
-          <div className="button-row">
-            <button
-              className="button secondary"
-              type="button"
-              disabled={!preferences.notificationSound}
-              onClick={() =>
-                playNotificationSound({
-                  force: true,
-                  outputDeviceId: preferences.audioOutputDeviceId,
-                })
-              }
-            >
-              <Volume2 /> Play sound
-            </button>
-            <button
-              className="button secondary"
-              type="button"
-              disabled={!notificationStatus?.supported}
-              onClick={testWindowsNotification}
-            >
-              <Bell /> Send test notification
-            </button>
-          </div>
-          <label className="check-field">
-            <input
-              type="checkbox"
-              checked={preferences.quietHours}
-              onChange={(event) =>
-                preference("quietHours", event.target.checked)
-              }
-            />
-            <span>Use quiet hours</span>
-          </label>
-          {preferences.quietHours && (
-            <div className="form-grid">
-              <Field label="Quiet from">
-                <input
-                  type="time"
-                  value={preferences.quietStart}
-                  onChange={(event) =>
-                    preference("quietStart", event.target.value)
-                  }
-                />
-              </Field>
-              <Field label="Until">
-                <input
-                  type="time"
-                  value={preferences.quietEnd}
-                  onChange={(event) =>
-                    preference("quietEnd", event.target.value)
-                  }
-                />
-              </Field>
-            </div>
-          )}
-          <label className="check-field">
-            <input
-              type="checkbox"
-              checked={preferences.meetupReminders}
-              onChange={(event) =>
-                preference("meetupReminders", event.target.checked)
-              }
-            />
-            <span>Remind me before approved meetups</span>
-          </label>
-          <Field label="Reminder time">
-            <select
-              value={preferences.reminderMinutes}
-              disabled={!preferences.meetupReminders}
-              onChange={(event) =>
-                preference("reminderMinutes", Number(event.target.value))
-              }
-            >
-              <option value="5">5 minutes before</option>
-              <option value="15">15 minutes before</option>
-              <option value="30">30 minutes before</option>
-              <option value="60">1 hour before</option>
-              <option value="1440">1 day before</option>
-            </select>
-          </Field>
-          {notificationMessage && (
-            <p className="form-message">{notificationMessage}</p>
-          )}
-        </section>
-        <section className="panel settings-panel settings-panel-wide privacy-checkup-panel">
-          <div className="section-icon">
-            <LockKeyhole />
-          </div>
-          <h2>Privacy checkup</h2>
-          <p>
-            Review who can reach you. Trusted contacts can pass stricter
-            friend-only settings.
-          </p>
-          <form
-            className="privacy-checkup-grid"
-            onSubmit={saveInteractionPreferences}
-          >
-            {[
-              ["messages_from", "Message me"],
-              ["calls_from", "Call me"],
-              ["invites_from", "Invite me"],
-              ["mentions_from", "Mention me"],
-            ].map(([key, label]) => (
-              <Field label={`Who may ${label.toLowerCase()}?`} key={key}>
-                <select
-                  value={interactionPreferences[key]}
-                  onChange={(event) =>
-                    setInteractionPreferences((current) => ({
-                      ...current,
-                      [key]: event.target.value,
-                    }))
-                  }
-                >
-                  <option value="everyone">Everyone</option>
-                  <option value="nobody">Nobody</option>
-                </select>
-              </Field>
-            ))}
-            <Field label="Who may add me as a friend?">
-              <select
-                value={interactionPreferences.friend_requests_from}
-                onChange={(event) =>
-                  setInteractionPreferences((current) => ({
-                    ...current,
-                    friend_requests_from: event.target.value,
-                  }))
-                }
-              >
-                <option value="everyone">Everyone</option>
-                <option value="friends_of_friends">Friends of friends</option>
-                <option value="nobody">Nobody</option>
-              </select>
-            </Field>
-            <label className="check-field">
-              <input
-                type="checkbox"
-                checked={interactionPreferences.warn_suspicious_links}
-                onChange={(event) =>
-                  setInteractionPreferences((current) => ({
-                    ...current,
-                    warn_suspicious_links: event.target.checked,
-                  }))
-                }
-              />
-              <span>Warn before opening suspicious or misleading links</span>
-            </label>
-            <button className="button primary">Save privacy choices</button>
-            {privacyMessage && <p className="form-message">{privacyMessage}</p>}
-          </form>
-          <div className="privacy-contact-manager">
-            <form className="privacy-contact-card" onSubmit={addTrustedContact}>
-              <h3>Trusted contacts</h3>
-              <p>
-                Allow selected people through trusted-only contact settings.
-              </p>
-              <Field label="Crew member">
-                <select name="target_id" required>
-                  <option value="">Choose a crew member</option>
-                  {privacyCrew.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.username}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <button className="button secondary">Add trusted contact</button>
-              <div className="privacy-contact-chips">
-                {trustedContacts.map((item) => (
-                  <button
-                    type="button"
-                    key={item.trusted_user_id}
-                    onClick={async () => {
-                      await supabase
-                        .from("trusted_contacts")
-                        .delete()
-                        .eq("owner_id", user.id)
-                        .eq("trusted_user_id", item.trusted_user_id);
-                      refreshPrivacyContacts();
-                    }}
-                  >
-                    {privacyCrew.find(
-                      (person) => person.id === item.trusted_user_id,
-                    )?.username || "Crew member"}{" "}
-                    ×
-                  </button>
-                ))}
-              </div>
-            </form>
-            <form className="privacy-contact-card" onSubmit={pauseContact}>
-              <h3>Temporary contact pause</h3>
-              <p>
-                Pause calls, messages, mentions, and invitations from one
-                person.
-              </p>
-              <Field label="Crew member">
-                <select name="target_id" required>
-                  <option value="">Choose a crew member</option>
-                  {privacyCrew.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.username}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Pause for">
-                <select name="days">
-                  <option value="1">1 day</option>
-                  <option value="7">7 days</option>
-                  <option value="30">30 days</option>
-                </select>
-              </Field>
-              <button className="button secondary">Pause contact</button>
-              <div className="privacy-contact-chips">
-                {boundaries.map((item) => (
-                  <button
-                    type="button"
-                    key={item.target_id}
-                    onClick={async () => {
-                      await supabase
-                        .from("communication_boundaries")
-                        .delete()
-                        .eq("owner_id", user.id)
-                        .eq("target_id", item.target_id);
-                      refreshPrivacyContacts();
-                    }}
-                  >
-                    {privacyCrew.find((person) => person.id === item.target_id)
-                      ?.username || "Crew member"}{" "}
-                    · {new Date(item.paused_until).toLocaleDateString()} ×
-                  </button>
-                ))}
-              </div>
-            </form>
-          </div>
-        </section>
-        {user && <AccountSecurityCenter user={user} />}
+        </div>}
+        {available("supporter") && <div className="settings-section" hidden={!visible("appearance", "supporter")}>
+        <details className="settings-supporter" open={supporterOpen || searching} onToggle={event => { if (!searching) setSupporterOpen(event.currentTarget.open); }}>
+          <summary><strong>Supporter customization</strong><span>Optional styles and synced accessibility</span><ChevronRight /></summary>
+          {user && <SupporterCustomization user={user} />}
+        </details>
+        </div>}
+        {available("diagnostics") && <div className="settings-section" hidden={!visible("desktop", "diagnostics")}>
         <section className="panel settings-panel settings-panel-wide diagnostics-panel">
           <div className="section-icon">
             <RefreshCw />
@@ -1597,36 +1673,8 @@ export default function AppSettings({ user }) {
             </div>
           )}
         </section>
-        <section className="panel settings-panel">
-          <div className="section-icon">
-            <UserPlus />
-          </div>
-          <h2>Account support</h2>
-          <p>
-            For account deletion, recovery, or a private problem, open a Captain
-            support ticket in Discord.
-          </p>
-          <button
-            className="button secondary"
-            type="button"
-            onClick={() =>
-              window.desktop.openExternal("https://discord.gg/Gk3YRYmMfA")
-            }
-          >
-            Open Discord support
-          </button>
-          <button
-            className="button secondary"
-            type="button"
-            onClick={() =>
-              window.desktop.openExternal(
-                "https://cptspacedust.com/Privacy.html",
-              )
-            }
-          >
-            <LockKeyhole /> Read privacy policy
-          </button>
-        </section>
+        </div>}
+        {available("startup") && <div className="settings-section" hidden={!visible("desktop", "startup")}>
         <section className="panel settings-panel">
           <div className="section-icon">
             <Power />
@@ -1706,7 +1754,10 @@ export default function AppSettings({ user }) {
             notification area so messages and alerts can still arrive. Use the
             tray icon’s Quit option to close it completely.
           </p>
+        {notificationMessage && <p className="form-message">{notificationMessage}</p>}
         </section>
+        </div>}
+        {available("updates") && <div className="settings-section" hidden={!visible("desktop", "updates")}>
         <section className="panel settings-panel">
           <div className="section-icon">
             <Download />
@@ -1763,6 +1814,13 @@ export default function AppSettings({ user }) {
             )}
           </div>
         </section>
+        </div>}
+        {available("download") && <div className="settings-section" hidden={!visible("desktop", "download")}>
+        <section className="panel settings-panel">
+          <h2>Desktop app</h2><p>Windows startup, tray controls, app lock and automatic updates are available in the installed app.</p>
+          <a className="button secondary" href="/CrewDeckDownload.html"><Download /> Download CrewDeck</a>
+        </section>
+        </div>}
       </div>
     </div>
   );

@@ -2221,6 +2221,31 @@ select {
   font-size: 8px;
   text-transform: uppercase;
 }
+.account-provider-list > .account-provider-limited {
+  align-items: flex-start;
+  border: 1px solid rgba(142, 122, 255, 0.18);
+  background: linear-gradient(
+    135deg,
+    rgba(27, 39, 79, 0.62),
+    rgba(13, 31, 57, 0.62)
+  );
+}
+.account-provider-limited span {
+  min-width: 0;
+  gap: 4px;
+}
+.account-provider-limited small {
+  max-width: 54ch;
+  line-height: 1.45;
+}
+.account-provider-limited b {
+  flex: 0 0 auto;
+  padding: 5px 7px;
+  border: 1px solid rgba(142, 122, 255, 0.26);
+  border-radius: 999px;
+  background: rgba(95, 74, 174, 0.16);
+  white-space: nowrap;
+}
 .account-recovery-code-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

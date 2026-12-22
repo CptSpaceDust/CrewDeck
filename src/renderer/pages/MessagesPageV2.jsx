@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import "../message-workspace.css";
 import {
+  ArrowLeft,
   Check,
   CheckCheck,
   BellOff,
@@ -2000,6 +2002,47 @@ function MessageRequestLauncher({ user, profile, onChanged, onNotice }) {
   );
 }
 
+// Keep the selected conversation mounted while navigating between panes.
+function useConversationPane(routeId) {
+  const [pane, setPane] = useState(routeId ? "chat" : "list");
+  const layoutRef = useRef(null);
+  useEffect(() => {
+    if (routeId) setPane("chat");
+  }, [routeId]);
+  const pendingFocus = useRef(null);
+  // React may render group details asynchronously. Wait for the visible
+  // target after the pane transition instead of focusing a hidden control.
+  useEffect(() => {
+    if (!pendingFocus.current) return;
+    const frame = requestAnimationFrame(() => {
+      const target = pendingFocus.current?.map((selector) =>
+        layoutRef.current?.querySelector(selector),
+      ).find((element) => element?.getClientRects().length);
+      if (target) {
+        target.focus({ preventScroll: true });
+        pendingFocus.current = null;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  function navigate(next, selectors) {
+    pendingFocus.current = selectors;
+    setPane(next);
+  }
+  return {
+    pane, layoutRef,
+    openChat() {
+      navigate("chat", [".conversation-back"]);
+    },
+    openList() {
+      navigate("list", [".conversation.active", ".conversation-search input"]);
+    },
+    openMembers() {
+      navigate("members", [".members-back"]);
+    },
+  };
+}
+
 function DirectMessagesPage({
   user,
   profile,
@@ -2009,6 +2052,7 @@ function DirectMessagesPage({
   onShowGroups,
   onNavigate,
 }) {
+  const navigationPane = useConversationPane(route?.conversation || initialPerson?.id);
   const [conversations, setConversations] = useState([]);
   const [requests, setRequests] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -2530,7 +2574,7 @@ function DirectMessagesPage({
           ))}
         </section>
       )}
-      <div className="messages-layout">
+      <div className="messages-layout" ref={navigationPane.layoutRef} data-pane={selected ? navigationPane.pane : "list"}>
         <aside className="panel conversation-list">
           {recentConversations.length > 0 && !query && !showArchived && (
             <nav
@@ -2544,7 +2588,7 @@ function DirectMessagesPage({
                     type="button"
                     key={`recent-dm-${item.id}`}
                     className={selected?.id === item.id ? "active" : ""}
-                    onClick={() => setSelected(item)}
+                    onClick={() => { setSelected(item); navigationPane.openChat(); }}
                     title={item.person?.username || "Crew member"}
                   >
                     <Avatar profile={item.person} size={28} />
@@ -2574,7 +2618,7 @@ function DirectMessagesPage({
                       ? "conversation active"
                       : "conversation"
                   }
-                  onClick={() => setSelected(item)}
+                  onClick={() => { setSelected(item); navigationPane.openChat(); }}
                   key={item.id}
                 >
                   <Avatar profile={item.person} />
@@ -2600,6 +2644,7 @@ function DirectMessagesPage({
           {selected ? (
             <>
               <header className="chat-header">
+                <button type="button" className="conversation-back" onClick={navigationPane.openList} aria-label="Back to conversations"><ArrowLeft /> Back</button>
                 <div className="card-person">
                   <Avatar profile={selected.person} />
                   <div>
@@ -2865,7 +2910,7 @@ function DirectMessagesPage({
                           <div className="message-actions">
                             <button
                               onClick={() => setReplying(item)}
-                              title="Reply"
+                              title="Reply" aria-label="Reply"
                             >
                               <Reply />
                             </button>
@@ -2875,7 +2920,7 @@ function DirectMessagesPage({
                                   .markUnread(item)
                                   .catch((error) => setNotice(error.message))
                               }
-                              title="Mark unread from here"
+                              title="Mark unread from here" aria-label="Mark unread from here"
                             >
                               <CheckCheck />
                             </button>
@@ -2897,7 +2942,7 @@ function DirectMessagesPage({
                                 <button
                                   className="delete"
                                   onClick={() => setDeleting(item)}
-                                  title="Delete"
+                                  title="Delete" aria-label="Delete"
                                 >
                                   <Trash2 />
                                 </button>
@@ -2930,7 +2975,7 @@ function DirectMessagesPage({
                     Replying to:{" "}
                     <FormattedMessage>{replying.content}</FormattedMessage>
                   </span>
-                  <button onClick={() => setReplying(null)}>
+                  <button onClick={() => setReplying(null)} aria-label="Cancel reply">
                     <X />
                   </button>
                 </div>
@@ -3845,6 +3890,7 @@ function GroupMessagesPage({
   onShowDms,
   onNavigate,
 }) {
+  const navigationPane = useConversationPane(route?.group);
   const [groups, setGroups] = useState([]);
   const [invites, setInvites] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -4415,7 +4461,7 @@ function GroupMessagesPage({
           </div>
         </section>
       )}
-      <div className="messages-layout group-messages-layout">
+      <div className="messages-layout group-messages-layout" ref={navigationPane.layoutRef} data-pane={selected ? navigationPane.pane : "list"}>
         <aside className="panel conversation-list">
           {recentGroups.length > 0 && !query && !showArchived && (
             <nav
@@ -4429,7 +4475,7 @@ function GroupMessagesPage({
                     type="button"
                     key={`recent-group-${group.id}`}
                     className={selected?.id === group.id ? "active" : ""}
-                    onClick={() => setSelected(group)}
+                    onClick={() => { setSelected(group); navigationPane.openChat(); }}
                     title={group.name}
                   >
                     <Avatar
@@ -4461,7 +4507,7 @@ function GroupMessagesPage({
                     ? "conversation active"
                     : "conversation"
                 }
-                onClick={() => setSelected(group)}
+                onClick={() => { setSelected(group); navigationPane.openChat(); }}
                 key={group.id}
               >
                 <Avatar
@@ -4487,6 +4533,7 @@ function GroupMessagesPage({
           {details ? (
             <>
               <header className="chat-header">
+                <button type="button" className="conversation-back" onClick={navigationPane.openList} aria-label="Back to conversations"><ArrowLeft /> Back</button>
                 <div className="card-person">
                   <Avatar
                     profile={{
@@ -4504,6 +4551,7 @@ function GroupMessagesPage({
                   </div>
                 </div>
                 <div className="group-chat-actions">
+                  <button type="button" className="members-open icon-button" onClick={navigationPane.openMembers} aria-label="View members" title="Members"><Users /></button>
                   <button
                     className={`icon-button ${selectionMode ? "active" : ""}`}
                     type="button"
@@ -4772,7 +4820,7 @@ function GroupMessagesPage({
                           <div className="message-actions">
                             <button
                               onClick={() => setReplying(item)}
-                              title="Reply"
+                              title="Reply" aria-label="Reply"
                             >
                               <Reply />
                             </button>
@@ -4782,7 +4830,7 @@ function GroupMessagesPage({
                                   .markUnread(item)
                                   .catch((error) => setNotice(error.message))
                               }
-                              title="Mark unread from here"
+                              title="Mark unread from here" aria-label="Mark unread from here"
                             >
                               <CheckCheck />
                             </button>
@@ -4810,7 +4858,7 @@ function GroupMessagesPage({
                                 <button
                                   className="delete"
                                   onClick={() => setDeleting(item)}
-                                  title="Delete"
+                                  title="Delete" aria-label="Delete"
                                 >
                                   <Trash2 />
                                 </button>
@@ -4847,7 +4895,7 @@ function GroupMessagesPage({
                     Replying to:{" "}
                     <FormattedMessage>{replying.content}</FormattedMessage>
                   </span>
-                  <button onClick={() => setReplying(null)}>
+                  <button onClick={() => setReplying(null)} aria-label="Cancel reply">
                     <X />
                   </button>
                 </div>
@@ -4875,6 +4923,7 @@ function GroupMessagesPage({
           )}
         </section>
         <aside className="panel group-members">
+          <button type="button" className="members-back" onClick={navigationPane.openChat} aria-label="Back to group chat"><ArrowLeft /> Chat</button>
           <h3>
             Members (
             {Array.isArray(details?.members) ? details.members.length : 0})

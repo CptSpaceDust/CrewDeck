@@ -12,11 +12,13 @@ import {
 } from "lucide-react";
 import { HCAPTCHA_HOST, HCAPTCHA_SITE_KEY, supabase } from "../lib/supabase";
 import BrandMark from "./BrandMark";
+import { rememberOAuthReturn, requestedReturn, withReturnTo } from "../lib/returnNavigation";
 
 export default function AuthScreen({
   initialMode = "login",
   onModeChange,
   onMfaVerified,
+  web = false,
 }) {
   const [mode, setModeState] = useState(
     ["mfa", "signup", "reset"].includes(initialMode) ? initialMode : "login",
@@ -105,7 +107,9 @@ export default function AuthScreen({
     if (mode === "reset") {
       setBusy(true);
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: "crewdeck://reset-password",
+        redirectTo: web
+          ? withReturnTo("/CrewDeck.html?provider=recovery", requestedReturn() || window.location.href)
+          : "crewdeck://reset-password",
       });
       setBusy(false);
       setMessage(
@@ -194,7 +198,7 @@ export default function AuthScreen({
         await supabase.from("user_sessions").insert({
           user_id: result.data.user.id,
           session_id: crypto.randomUUID(),
-          device: `Desktop app (${navigator.platform})`,
+          device: `${web ? "Web browser" : "Desktop app"} (${navigator.platform})`,
           browser: navigator.userAgent,
         });
       }
@@ -208,16 +212,24 @@ export default function AuthScreen({
   async function continueWithGoogle() {
     setBusy(true);
     setMessage("Opening Google’s secure sign-in…");
+    if (web) rememberOAuthReturn(requestedReturn() || window.location.href);
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: "crewdeck://auth-callback",
+        redirectTo: web
+          ? new URL("/CrewDeck.html?provider=google", window.location.origin).href
+          : "crewdeck://auth-callback",
         skipBrowserRedirect: true,
       },
     });
     if (error || !data?.url) {
+      if (web) rememberOAuthReturn(null);
       setBusy(false);
       setMessage(error?.message || "Google sign-in could not be started.");
+      return;
+    }
+    if (web) {
+      window.location.assign(data.url);
       return;
     }
     window.desktop.openExternal(data.url);
@@ -265,7 +277,7 @@ export default function AuthScreen({
           </span>
           <div>
             <strong>CrewDeck</strong>
-            <small>Private community desktop</small>
+            <small>Private community</small>
           </div>
         </div>
         <div className="auth-copy">
@@ -467,7 +479,7 @@ export default function AuthScreen({
                       <HCaptcha
                         ref={captchaRef}
                         sitekey={HCAPTCHA_SITE_KEY}
-                        host={HCAPTCHA_HOST}
+                        host={web ? window.location.hostname : HCAPTCHA_HOST}
                         theme="dark"
                         onVerify={setCaptchaToken}
                         onExpire={() => setCaptchaToken("")}
@@ -551,7 +563,7 @@ export default function AuthScreen({
               <button
                 type="button"
                 onClick={() =>
-                  window.desktop.openExternal(
+                  (web ? (url) => window.open(url, "_blank", "noopener,noreferrer") : window.desktop.openExternal)(
                     "https://cptspacedust.com/Privacy.html",
                   )
                 }
