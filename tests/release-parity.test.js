@@ -26,7 +26,8 @@ test("packaged app is wired to publish and consume GitHub releases", () => {
   const pkg = JSON.parse(read("package.json"));
   const main = read("src", "main.js");
   const workflow = read(".github", "workflows", "release.yml");
-  assert.equal(pkg.dependencies["electron-updater"], "6.8.9");
+  assert.equal(pkg.dependencies["electron-updater"], "6.8.11");
+  assert.equal(pkg.overrides["electron-updater"].semver, "7.8.6");
   assert.equal(pkg.name, "crewdeck-desktop");
   assert.equal(pkg.build.appId, "com.crewdeck.app");
   assert.equal(pkg.build.productName, "CrewDeck");

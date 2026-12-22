@@ -2,6 +2,10 @@
 
 Every published CrewDeck release is documented here and copied into its GitHub release notes.
 
+## [3.0.3] - 2026-12-22
+
+- Windows release of the 3.0.2 workspace improvements with patched updater dependencies.
+
 ## [3.0.2] - 2026-12-22
 
 - Share the same renderer and session lifecycle between web and desktop.
