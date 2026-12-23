@@ -16,6 +16,7 @@ import {
   MessageCircle,
   Phone,
   Bell,
+  Package,
   ExternalLink,
   Menu,
   X,
@@ -33,6 +34,7 @@ const groups = [
       ["messages", "Messages", MessageCircle],
       ["calls", "Calls", Phone],
       ["notifications", "Notifications", Bell],
+      ["software-library", "Software Library", Package],
     ],
   },
   {

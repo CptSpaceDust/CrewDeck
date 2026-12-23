@@ -2,6 +2,14 @@
 
 Every published CrewDeck release is documented here and copied into its GitHub release notes.
 
+## [3.0.6] - 2026-12-23
+
+- Add Software Library for WristWatch VR and SpaceScout with purchase verification, signed installers and updates, and links to the owner-only download and receipt-claim page.
+- Recognize existing app installations without replacing them or touching journals, licenses, or cleanup data. Windows users can install and launch a separate CrewDeck-managed copy.
+- Add Captain-only Sales on desktop and web: recorded payment totals by currency, paid-order counts, popular products and download-credit claims, with date filters.
+- Distinguish refund-flagged order value from actual refunds, net revenue and profit. Credit claims are not completed file transfers.
+- Retain the existing per-app purchase checks, private release repositories, and free updates without spending download credits.
+
 ## [3.0.5] - 2026-12-23
 
 - Protected Windows apps now receive an opaque, window-sized black cover and normal mouse/keyboard input is disabled while the USB access key is absent.

@@ -1,6 +1,6 @@
 // One canonical browser route for the shared CrewDeck renderer.
 // Transient call-start/join actions never survive reload or back/forward.
-const PAGES = new Set(["overview","introductions","messages","calls","friends","communities","guidelines","birthdays","help-requests","meetups","my-meetups","community-calendar","support-requests","support","control-center","notifications","profile","settings","captain"]);
+const PAGES = new Set(["overview","software-library","introductions","messages","calls","friends","communities","guidelines","birthdays","help-requests","meetups","my-meetups","community-calendar","support-requests","support","control-center","notifications","profile","settings","captain"]);
 const VALID_ID=/^[a-zA-Z0-9_-]{1,100}$/;
 export function parseWorkspaceHash(hash){
   const raw=String(hash||"").replace(/^#/,"");

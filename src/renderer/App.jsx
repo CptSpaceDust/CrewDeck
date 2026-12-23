@@ -14,6 +14,7 @@ import ResetPasswordScreen from "./components/ResetPasswordScreen";
 import Sidebar, { MobileNavToggle } from "./components/Sidebar";
 import CallsPage from "./pages/CallsPage";
 import WorkspaceOverview from "./components/WorkspaceOverview";
+import SoftwareLibrary from "./pages/SoftwareLibrary";
 import { isWebWorkspace, parseWorkspaceHash, workspaceHash } from "./lib/workspaceRouting.mjs";
 import { takeOAuthReturn, requestedReturn, safeReturnPath } from "./lib/returnNavigation";
 import AppSettings from "./components/AppSettings";
@@ -98,6 +99,7 @@ function parseNavigation(value) {
     .toLowerCase();
   const map = {
     overview: "overview",
+    "software-library": "software-library",
     calls: "calls",
     voicecall: "calls",
     communityintroductions: "introductions",
@@ -705,6 +707,7 @@ export default function App() {
     if (!session?.user || !profile) return null;
     const props = { user: session.user, profile, onNavigate: navigate, web:webWorkspace };
     switch (page) {
+      case "software-library": return <SoftwareLibrary {...props} />;
       case "overview": return <WorkspaceOverview profile={profile} messageUnread={messageUnread} unread={unread} onSelect={selectPage} activeCall={activeCall} web={webWorkspace}/>;
       case "calls": return <CallsPage {...props} activeCall={activeCall}/>;
       case "captain":

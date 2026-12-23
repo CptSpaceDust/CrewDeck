@@ -682,6 +682,24 @@ function extractShareTarget(argv = []) {
 }
 
 function setupIpc() {
+  const {createLibrary}=require("./software-library");
+  const library=createLibrary(path.join(app.getPath("userData"),"SoftwareLibrary"),{
+    origin:APP_ORIGIN,
+    allow:()=>!locked,
+    externalRoots:process.platform==="win32"?["D:\\Other Apps",path.join(app.getPath("home"),"Other Apps")]:[],
+    launch:async file=>{const error=await shell.openPath(file);if(error)throw Error("Unable to launch the installed software.");},
+    openFolder:async dir=>{const error=await shell.openPath(dir);if(error)throw Error("Unable to open the software folder.");}
+  });
+  function canManageSoftware(event){
+    return process.platform==="win32"&&!locked&&mainWindow&&event.sender===mainWindow.webContents&&event.senderFrame===mainWindow.webContents.mainFrame&&isTrustedRendererOrigin(event.sender.getURL());
+  }
+  for(const [action,method] of [["state","state"],["install","install"],["run","run"],["folder","folder"]]){
+    ipcMain.handle("software:"+action,async(event,id,token)=>{
+      if(!canManageSoftware(event))return {ok:false,error:"Unlock the main CrewDeck window first."};
+      try{const result=await library[method](id,token);return action==="state"?result:{ok:true,result};}
+      catch(error){return {ok:false,error:["No eligible purchase found.","Your session expired. Sign in again.","This version already exists; no files were overwritten.","CrewDeck is locked.","CrewDeck was locked; installation canceled.","No known installation is available.","No installation folder available.","Installation already in progress."].includes(error.message)?error.message:"Software operation failed safely. No existing files were replaced."};}
+    });
+  }
   function showDesktopNotification(payload = {}) {
     if (!Notification.isSupported())
       return {

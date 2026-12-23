@@ -1,0 +1,49 @@
+{
+  "endpoint": "https://houyownfnnqgvhiokwow.supabase.co/functions/v1/app-bootstrap/",
+  "keyJwk": {
+    "ext": true,
+    "kty": "RSA",
+    "e": "AQAB",
+    "alg": "RS256",
+    "n": "ujtfo1hS5GSiQCyGnxJru0hieDOY_lYOEMon8S4os1f8hmY8kYR_fzSx7sq26NDsl4U-IDb3CBijrSe9yWe5jQgq6zwzBxTpUgelqVOu3ow0wyPEAPKWTxlrWklPxMRQ_d7rCIyOQXpI9Kp3RcHjlamALMb3vt7is3X7qzhdNWzPVbs4FxDYGdcPr4rnTFjQOGrZayrGX87R2TIcM6CRJh0Z0F2V1iP3tGJe6A6EXPC1T5tXW5qbnhMZrv4lwK70L9SbiRSFtQ6bIZCZGx3UFQPjrkAf15ds32vSyEDbVGGrhF9mXQLFfVxjpcRdXfbrShc7rZdSwOTJQGbcjxkIaqgUsvnI0doc9m6Ki4aXcEtzPUI4q7EJRE4Lo-zNUXihobXRRZENCQrEQKJk86FtFvZqmGbJwRrh2M4onyxQUg1E5eOFSbd606qWFIy9Z5TDtA-d6CKh0RyanvGrirIhPBnW0JGymyPvxp3KaTU2mRh3gqVWSgZCGo9UJ8-BN2Al"
+  },
+  "apps": {
+    "wristwatch-vr": {
+      "name": "WristWatch VR",
+      "folder": "WristWatchVR",
+      "exe": "WristWatch VR.exe",
+      "dll": "WristWatch VR.dll",
+      "files": [
+        "AppUpdate.deps.json",
+        "AppUpdate.dll",
+        "AppUpdate.exe",
+        "AppUpdate.runtimeconfig.json",
+        "openvr_api.dll",
+        "OPENVR-LICENSE.txt",
+        "READ ME FIRST.txt",
+        "WristWatch VR.deps.json",
+        "WristWatch VR.dll",
+        "WristWatch VR.exe",
+        "WristWatch VR.runtimeconfig.json"
+      ]
+    },
+    "spacescout": {
+      "name": "SpaceScout",
+      "folder": "SpaceScout",
+      "exe": "SpaceScout.exe",
+      "dll": "SpaceScout.dll",
+      "files": [
+        "AppUpdate.deps.json",
+        "AppUpdate.dll",
+        "AppUpdate.exe",
+        "AppUpdate.runtimeconfig.json",
+        "README.txt",
+        "SpaceScout.deps.json",
+        "SpaceScout.dll",
+        "SpaceScout.exe",
+        "SpaceScout.ico",
+        "SpaceScout.runtimeconfig.json"
+      ]
+    }
+  }
+}

@@ -35,6 +35,12 @@ contextBridge.exposeInMainWorld("desktop", {
     getPreferences: () => ipcRenderer.invoke("installer:get-preferences"),
     acknowledge: () => ipcRenderer.invoke("installer:acknowledge-preferences"),
   },
+  softwareLibrary: {
+    state: (id,token) => ipcRenderer.invoke("software:state",id,token),
+    install: (id,token) => ipcRenderer.invoke("software:install",id,token),
+    run: (id,token) => ipcRenderer.invoke("software:run",id,token),
+    folder: (id) => ipcRenderer.invoke("software:folder",id),
+  },
   openExternal: (url) => ipcRenderer.send("desktop:open-external", url),
   onNavigate: (callback) => subscribe("desktop:navigate", callback),
   onTrayPresence: (callback) => subscribe("desktop:tray-presence", callback),

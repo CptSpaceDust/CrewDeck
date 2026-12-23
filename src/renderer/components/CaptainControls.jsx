@@ -4,6 +4,7 @@ import { read, captainFunction } from "../lib/captain";
 import { CaptainAppeals } from "./ModerationAppeals";
 import { Avatar, Modal, Field } from "./ui";
 import CaptainMusic from "./CaptainMusic";
+import CaptainSalesDashboard from "./CaptainSalesDashboard";
 import CaptainMessages from "./CaptainMessages";
 import { meetupInstant } from "../lib/time";
 import { KeyRound, Megaphone } from "lucide-react";
@@ -765,6 +766,7 @@ export default function CaptainControls({
           ["content", "Content"],
           ["staging", "Staging & bulk"],
           ["moderation", "Moderation"],
+          ["sales", "Sales"],
           ["security", "Security"],
         ].map(([value, label]) => (
           <button
@@ -779,6 +781,7 @@ export default function CaptainControls({
         ))}
       </nav>
       <fieldset className="captain-controls" disabled={busy}>
+        {activeView === "sales" && <CaptainSalesDashboard />}
         <CaptainSection
           id="mission-control"
           icon="⌁"
