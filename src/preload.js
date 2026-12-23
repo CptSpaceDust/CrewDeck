@@ -73,6 +73,8 @@ contextBridge.exposeInMainWorld("desktop", {
   appGuard: {
     getState: () => ipcRenderer.invoke("app-guard:get-state"),
     add: () => ipcRenderer.invoke("app-guard:add"),
+    listRunning: () => ipcRenderer.invoke("app-guard:list-running"),
+    addRunning: (pid,path) => ipcRenderer.invoke("app-guard:add-running",{pid,path}),
     remove: (path) => ipcRenderer.invoke("app-guard:remove",{path}),
     setEnabled: (enabled) => ipcRenderer.invoke("app-guard:set-enabled",{enabled}),
   },

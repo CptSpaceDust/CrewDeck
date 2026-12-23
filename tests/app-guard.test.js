@@ -30,7 +30,24 @@ test("IPC requires freshly present key, uses native executable picker, and start
  assert.match(main,/dialog\.showOpenDialog\(mainWindow/);
  assert.match(main,/appGuardStore\?\.setEnabled\(false\)/);
  const helper=fs.readFileSync(path.join(__dirname,"../native/CrewDeckAppGuard.cs"),"utf8");
- assert.match(helper,/ShowWindowAsync\(h,0\)/);
+ assert.match(helper,/EnableWindow\(h,false\)/);assert.match(helper,/BackColor=Color.Black/);assert.match(helper,/EnableWindow\(h,true\)/);
  assert.match(helper,/SaveHeld\(\)/);
  assert.doesNotMatch(helper,/\.Kill\(|TerminateProcess|LockWorkStation|taskkill/);
+});
+
+test("v1 to v2 migration waits for old guard to restore and preserves selections",()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"crewdeck-guard-migrate-"));
+ const store=new AppGuardStore(dir,path.join(dir,"none.exe"),"D:\\CrewDeck.exe");
+ const apps=[{path:"D:\\Player.exe",label:"Player"}];
+ fs.writeFileSync(store.file,JSON.stringify({enabled:true,apps,ownerExe:"D:\\CrewDeck.exe"}));
+ fs.writeFileSync(store.status,JSON.stringify({state:"key-connected",heartbeat:Date.now()}));
+ assert.equal(store.migrate(true),false);
+ assert.equal(JSON.parse(fs.readFileSync(store.file)).enabled,false);
+ assert.equal(store.publicState().migrating,true);
+ fs.writeFileSync(store.status,JSON.stringify({state:"off",heartbeat:Date.now()}));
+ assert.equal(store.migrate(true),true);
+ assert.equal(JSON.parse(fs.readFileSync(store.file)).protocol,2);
+ assert.equal(store.read().enabled,true);
+ assert.equal(store.read().apps[0].path,"D:\\Player.exe");
+ assert.equal(fs.existsSync(store.migration),false);
 });

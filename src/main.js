@@ -23,7 +23,7 @@ const { promisify } = require("node:util");
 const { pathToFileURL } = require("node:url");
 const { AppLockStore } = require("./app-lock-store");
 const { AccessKeyStore } = require("./access-key-store");
-const { AppGuardStore } = require("./app-guard-store");
+const { AppGuardStore, allowedExe } = require("./app-guard-store");
 const { autoUpdater } = require("electron-updater");
 
 const execFileAsync = promisify(execFile);
@@ -793,7 +793,7 @@ function setupIpc() {
   // Only this trusted, unlocked main window may configure selected executable paths.
   async function canManageAppGuard(event) {
     if(!appGuardStore || !mainWindow || event.sender!==mainWindow.webContents ||
-       !isTrustedRendererOrigin(event.sender.getURL()) || locked || !accessKeyStore.settings.enabled) return false;
+       !isTrustedRendererOrigin(event.sender.getURL()) || locked || !accessKeyStore.settings.enabled || appGuardStore.publicState().migrating) return false;
     const connected=accessKeyStore.findMatchingDrive(await listRemovableDrives());
     return Boolean(connected);
   }
@@ -803,10 +803,34 @@ function setupIpc() {
   });
   ipcMain.handle("app-guard:add", async (event) => {
     if(!await canManageAppGuard(event))return {ok:false,error:"Connect your physical access key to edit protected apps."};
-    const result=await dialog.showOpenDialog(mainWindow,{title:"Choose apps protected by your access key",properties:["openFile","multiSelections"],filters:[{name:"Windows applications",extensions:["exe"]}]});
+    const result=await dialog.showOpenDialog(mainWindow,{title:"Choose apps protected by your access key",properties:["openFile","multiSelections"],filters:[{name:"Windows applications and shortcuts",extensions:["exe","lnk"]}]});
     if(result.canceled)return {ok:true};
     if(!await canManageAppGuard(event))return {ok:false,error:"The key was removed; no apps were added."};
-    return appGuardStore.add(result.filePaths);
+        const targets=[];
+    for(const file of result.filePaths){try{targets.push(path.extname(file).toLowerCase()===".lnk"?shell.readShortcutLink(file).target:file);}catch{}}
+    return appGuardStore.add(targets);
+  });
+  async function listGuardRunningApps(){
+    try{
+      const command="$sid=(Get-Process -Id "+Number(process.pid)+").SessionId; Get-Process | Where-Object { $_.SessionId -eq $sid -and $_.MainWindowHandle -ne 0 -and $_.Path } | Select-Object Id,ProcessName,Path | ConvertTo-Json -Compress";
+      const {stdout}=await execFileAsync("powershell.exe",["-NoProfile","-NonInteractive","-Command",command],{windowsHide:true,timeout:6000,maxBuffer:256*1024});
+      const raw=stdout.trim()?JSON.parse(stdout.trim()):[];const unique=new Map();
+      for(const item of (Array.isArray(raw)?raw:[raw])){
+        const exe=allowedExe(item.Path);if(exe&&!unique.has(exe.toLowerCase()))unique.set(exe.toLowerCase(),{pid:Number(item.Id),label:path.win32.basename(exe,".exe"),path:exe});
+      }
+      return [...unique.values()].sort((a,b)=>a.label.localeCompare(b.label)).slice(0,80);
+    }catch{return [];}
+  }
+  ipcMain.handle("app-guard:list-running", async (event)=>{
+    if(!await canManageAppGuard(event))return [];
+    return listGuardRunningApps();
+  });
+  ipcMain.handle("app-guard:add-running", async (event,payload={})=>{
+    if(!await canManageAppGuard(event))return {ok:false,error:"Connect your physical key first."};
+    const pid=Number(payload.pid);if(!Number.isSafeInteger(pid)||pid<=0)return {ok:false,error:"Choose an open application."};
+    const match=(await listGuardRunningApps()).find(item=>item.pid===pid&&item.path===payload.path);
+    if(!match||!await canManageAppGuard(event))return {ok:false,error:"The open app or USB key changed. Refresh the list."};
+    return appGuardStore.add([match.path]);
   });
   ipcMain.handle("app-guard:remove", async (event, payload={}) => {
     if(!await canManageAppGuard(event))return {ok:false,error:"Connect your physical access key to edit protected apps."};

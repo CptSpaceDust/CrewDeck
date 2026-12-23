@@ -2,6 +2,14 @@
 
 Every published CrewDeck release is documented here and copied into its GitHub release notes.
 
+## [3.0.5] - 2026-12-23
+
+- Protected Windows apps now receive an opaque, window-sized black cover and normal mouse/keyboard input is disabled while the USB access key is absent.
+- The cover follows moves and resizing. Returning the matching key or disabling the key restores the original window interaction without terminating the app.
+- Select an open application or a Windows shortcut to protect its actual executable, including apps that launch from versioned folders.
+- Display guard status, selected-window counts and partial protection warnings. Safely migrate existing app selections and recover window interaction after helper restart.
+- This is local Windows privacy protection, not encryption or an operating-system security boundary.
+
 ## [3.0.4] - 2026-12-23
 
 - Add opt-in Protected Windows apps to the Physical App Access Key panel.
