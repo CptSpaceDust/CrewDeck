@@ -34,8 +34,10 @@ test("signature, app binding, byte count/hash and archive allowlist",()=>{
  assert.equal(compareVersions("0.2.1.0","0.2.1"),0);
 });
 test("isolated managed installation, version update, external copy untouched, entitlement and lock guards",async t=>{
- const fixture=await fs.mkdtemp(path.join(os.tmpdir(),"crewdeck-library-test-"));
- t.after(async()=>{if(path.dirname(fixture)===os.tmpdir()&&path.basename(fixture).startsWith("crewdeck-library-test-"))await fs.rm(fixture,{recursive:true,force:true});});
+ // Windows CI may expose TEMP through an 8.3 alias; use the actual directory for the fixture.
+ const tempRoot=await fs.realpath(os.tmpdir());
+ const fixture=await fs.mkdtemp(path.join(tempRoot,"crewdeck-library-test-"));
+ t.after(async()=>{if(path.dirname(fixture)===tempRoot&&path.basename(fixture).startsWith("crewdeck-library-test-"))await fs.rm(fixture,{recursive:true,force:true});});
  const root=path.join(fixture,"managed"),ext=path.join(fixture,"external"),existing=path.join(ext,apps[id].folder);
  await fs.mkdir(existing,{recursive:true});await fs.writeFile(path.join(existing,apps[id].exe),"original");
  let release=signed(),allowed=true,fail=false,packageCalls=0,runPath;
