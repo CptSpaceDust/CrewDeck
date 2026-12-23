@@ -8,6 +8,40 @@ const formatBytes = (value) => {
   return `${gib >= 10 ? Math.round(gib) : gib.toFixed(1)} GB`;
 };
 
+function ProtectedApps({keyPresent}) {
+  const [guard,setGuard]=useState({available:false,apps:[],enabled:false});
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  async function read(){if(window.desktop?.appGuard)setGuard(await window.desktop.appGuard.getState());}
+  useEffect(()=>{
+    if(!window.desktop?.appGuard)return;
+    read().catch(()=>{});
+    const t=setInterval(()=>read().catch(()=>{}),2000);return()=>clearInterval(t);
+  },[]);
+  async function action(fn){
+    setBusy(true);setError("");
+    try{const r=await fn();if(!r.ok)setError(r.error||"Couldn't change protected apps.");await read();}
+    catch{setError("Couldn't change protected apps.");}
+    finally{setBusy(false);}
+  }
+  if(!window.desktop?.appGuard)return null;
+  return <section className="protected-app-card" aria-label="Protected Windows apps" style={{marginTop:16,padding:16,border:"1px solid rgba(117,216,255,.24)",borderRadius:14,background:"rgba(5,23,41,.45)"}}>
+    <h3 style={{margin:"0 0 5px"}}>Protected Windows apps</h3>
+    <p>Hide selected app windows when your key is removed. They reappear when the key returns. Open CrewDeck once after Windows sign-in; the helper stays active after quitting it.</p>
+    {!keyPresent&&<p>Connect or create your physical access key above to configure these controls.</p>}<p role="status"><strong>{!guard.available?"Helper unavailable":guard.state==="key-absent"?"Locked — "+guard.hidden+" window(s) hidden":guard.state==="key-connected"?"Key connected — unlocked":guard.state==="unsupported-key"?"Unsupported volume ID — no windows hidden":guard.state==="error"?"Helper could not read settings — protection paused":guard.enabled?"Starting protection…":"Protection off"}</strong></p>
+    <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
+      <button type="button" className="button primary" disabled={busy||!keyPresent||!guard.available} onClick={()=>action(()=>window.desktop.appGuard.add())}>Add applications</button>
+      <label style={{display:"flex",gap:8,alignItems:"center"}}><input type="checkbox" checked={guard.enabled} disabled={busy||!keyPresent||!guard.available||guard.apps.length===0} onChange={e=>action(()=>window.desktop.appGuard.setEnabled(e.target.checked))}/> Require USB key for selected apps</label>
+    </div>
+    <ul style={{listStyle:"none",padding:0,display:"grid",gap:8,margin:"12px 0"}}>
+      {guard.apps.map(a=><li key={a.path} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,padding:"9px 12px",border:"1px solid rgba(117,216,255,.15)",borderRadius:8}}><span style={{minWidth:0}}><strong>{a.label}</strong><small title={a.path} style={{display:"block",overflowWrap:"anywhere"}}>{a.path}</small></span><button type="button" className="button" disabled={busy||!keyPresent} onClick={()=>action(()=>window.desktop.appGuard.remove(a.path))}>Remove</button></li>)}
+      {!guard.apps.length&&<li>No apps selected yet. Choose the application's .exe file.</li>}
+    </ul>
+    <small>This is a local privacy lock, not Windows account security. It does not stop processes, encrypt files, or prevent someone with local administrator access from bypassing it. Recover with your existing CrewDeck recovery PIN if the key is lost.</small>
+    {error&&<p className="form-message" role="alert">{error}</p>}
+  </section>;
+}
+
 export default function PhysicalAccessKey() {
   const [state, setState] = useState({ loading: true, enabled: false });
   const [drives, setDrives] = useState([]);
@@ -201,6 +235,7 @@ export default function PhysicalAccessKey() {
           </button>
         </div>
       )}
+      <ProtectedApps keyPresent={state.enabled && state.present} />
       {message && (
         <p className="form-message" role="status">
           {message}

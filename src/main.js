@@ -2,6 +2,7 @@ const {
   app,
   BrowserWindow,
   desktopCapturer,
+  dialog,
   ipcMain,
   Menu,
   net,
@@ -22,6 +23,7 @@ const { promisify } = require("node:util");
 const { pathToFileURL } = require("node:url");
 const { AppLockStore } = require("./app-lock-store");
 const { AccessKeyStore } = require("./access-key-store");
+const { AppGuardStore } = require("./app-guard-store");
 const { autoUpdater } = require("electron-updater");
 
 const execFileAsync = promisify(execFile);
@@ -77,6 +79,7 @@ let tray;
 let isQuitting = false;
 let lockStore;
 let accessKeyStore;
+let appGuardStore;
 let accessKeyPresence = null;
 let accessKeyMonitor;
 let accessKeyRefreshActive = false;
@@ -257,6 +260,7 @@ async function refreshAccessKeyPresence({ notify = true } = {}) {
       String(nextPresence?.serial || "") !==
       String(accessKeyPresence?.serial || "");
     accessKeyPresence = nextPresence;
+    appGuardStore?.ensure(accessKeyStore.settings.enabled);
     if (accessKeyStore.settings.enabled) {
       if (nextPresence) {
         if (locked) {
@@ -786,6 +790,33 @@ function setupIpc() {
     failedAttempts.push(now);
     return { ok: false, error: "That PIN is incorrect." };
   });
+  // Only this trusted, unlocked main window may configure selected executable paths.
+  async function canManageAppGuard(event) {
+    if(!appGuardStore || !mainWindow || event.sender!==mainWindow.webContents ||
+       !isTrustedRendererOrigin(event.sender.getURL()) || locked || !accessKeyStore.settings.enabled) return false;
+    const connected=accessKeyStore.findMatchingDrive(await listRemovableDrives());
+    return Boolean(connected);
+  }
+  ipcMain.handle("app-guard:get-state", (event) => {
+    if(!mainWindow || event.sender!==mainWindow.webContents || !isTrustedRendererOrigin(event.sender.getURL())) return {available:false,apps:[],enabled:false};
+    return appGuardStore.publicState();
+  });
+  ipcMain.handle("app-guard:add", async (event) => {
+    if(!await canManageAppGuard(event))return {ok:false,error:"Connect your physical access key to edit protected apps."};
+    const result=await dialog.showOpenDialog(mainWindow,{title:"Choose apps protected by your access key",properties:["openFile","multiSelections"],filters:[{name:"Windows applications",extensions:["exe"]}]});
+    if(result.canceled)return {ok:true};
+    if(!await canManageAppGuard(event))return {ok:false,error:"The key was removed; no apps were added."};
+    return appGuardStore.add(result.filePaths);
+  });
+  ipcMain.handle("app-guard:remove", async (event, payload={}) => {
+    if(!await canManageAppGuard(event))return {ok:false,error:"Connect your physical access key to edit protected apps."};
+    return appGuardStore.remove(payload.path);
+  });
+  ipcMain.handle("app-guard:set-enabled", async (event, payload={}) => {
+    if(!await canManageAppGuard(event))return {ok:false,error:"Connect your physical access key to edit protected apps."};
+    if(typeof payload.enabled!=="boolean")return {ok:false,error:"Invalid setting."};
+    const result=appGuardStore.setEnabled(payload.enabled);appGuardStore.ensure(accessKeyStore.settings.enabled);return result;
+  });
   ipcMain.handle("access-key:get-state", () =>
     accessKeyStore.publicSettings(accessKeyPresence),
   );
@@ -835,6 +866,7 @@ function setupIpc() {
     const result = accessKeyStore.disable(drives);
     if (!result.ok) return result;
     accessKeyPresence = null;
+    appGuardStore?.setEnabled(false);appGuardStore?.ensure(false);
     locked = false;
     sendLockState();
     return result;
@@ -852,6 +884,7 @@ function setupIpc() {
     }
     accessKeyStore.disable([]);
     accessKeyPresence = null;
+    appGuardStore?.setEnabled(false);appGuardStore?.ensure(false);
     locked = false;
     failedAttempts = [];
     sendLockState();
@@ -1044,6 +1077,12 @@ if (!gotSingleInstanceLock) {
     accessKeyStore = new AccessKeyStore(
       path.join(app.getPath("userData"), "access-key.json"),
     );
+    appGuardStore=new AppGuardStore(
+      app.getPath("userData"),
+      app.isPackaged?path.join(process.resourcesPath,"CrewDeckAppGuard.exe"):path.join(__dirname,"..","native","CrewDeckAppGuard.exe"),
+      process.execPath,
+    );
+    appGuardStore.ensure(accessKeyStore.settings.enabled);
     if (!installerPreferences.applied) {
       app.setLoginItemSettings({
         openAtLogin: Boolean(Number(installerPreferences.startup)),

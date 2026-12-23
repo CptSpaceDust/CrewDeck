@@ -1,6 +1,6 @@
 {
   "name": "crewdeck-desktop",
-  "version": "3.0.3",
+  "version": "3.0.4",
   "private": true,
   "author": "CptSpaceDust",
   "description": "The private desktop home for the CrewDeck community.",
@@ -12,9 +12,10 @@
     "build:web": "node scripts/build-web.cjs",
     "test": "node --test tests/*.test.js",
     "test:release": "node scripts/release-tests.cjs",
-    "pack": "npm run build:renderer && electron-builder --dir",
+    "pack": "npm run build:renderer && npm run build:app-guard && electron-builder --dir",
     "build:installer-ui": "powershell -NoProfile -NonInteractive -File build/build-installer-ui.ps1",
-    "dist": "npm run build:renderer && npm run build:installer-ui && electron-builder --win nsis"
+    "dist": "npm run build:renderer && npm run build:app-guard && npm run build:installer-ui && electron-builder --win nsis",
+    "build:app-guard": "node scripts/build-app-guard.cjs"
   },
   "dependencies": {
     "@hcaptcha/react-hcaptcha": "^1.12.1",
@@ -92,6 +93,12 @@
         "owner": "CptSpaceDust",
         "repo": "CrewDeck",
         "releaseType": "release"
+      }
+    ],
+    "extraResources": [
+      {
+        "to": "CrewDeckAppGuard.exe",
+        "from": "native/CrewDeckAppGuard.exe"
       }
     ]
   },

@@ -17,3 +17,8 @@ build/UpdateAnimation.exe
 build/steamvr-overlay/
 native/**/bin/
 native/**/obj/
+
+# Local App Guard binaries and disposable QA artifacts
+native/CrewDeckAppGuard.exe
+audit-app-guard/
+dist-app-guard-*/

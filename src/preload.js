@@ -70,6 +70,12 @@ contextBridge.exposeInMainWorld("desktop", {
     lockNow: () => ipcRenderer.invoke("app-lock:lock-now"),
     onState: (callback) => subscribe("app-lock:state", callback),
   },
+  appGuard: {
+    getState: () => ipcRenderer.invoke("app-guard:get-state"),
+    add: () => ipcRenderer.invoke("app-guard:add"),
+    remove: (path) => ipcRenderer.invoke("app-guard:remove",{path}),
+    setEnabled: (enabled) => ipcRenderer.invoke("app-guard:set-enabled",{enabled}),
+  },
   accessKey: {
     getState: () => ipcRenderer.invoke("access-key:get-state"),
     listDrives: () => ipcRenderer.invoke("access-key:list-drives"),
