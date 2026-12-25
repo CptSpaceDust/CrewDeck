@@ -13,3 +13,26 @@ test("unsafe or unknown routes fall back safely and never start a call",()=>{
  assert.equal(workspaceHash("profile",{conversation:"x"}),"#profile");
  assert.equal(isWebWorkspace({documentElement:{dataset:{crewdeckSurface:"web"}}}),true);
 });
+
+const guid="12345678-1234-1234-1234-123456789abc";
+test("web profile, communities and board routes preserve validated deep links",()=>{
+  assert.equal(parseWorkspaceHash(workspaceHash("crew-profile",{person:guid})).person,guid);
+  assert.equal(parseWorkspaceHash(workspaceHash("communities",{community:guid,section:"forums"})).community,guid);
+  assert.equal(parseWorkspaceHash(workspaceHash("communities",{community:guid,section:"forums"})).section,"forums");
+  for(const page of ["ideas","collabs"]) assert.equal(parseWorkspaceHash(workspaceHash(page,{post:guid})).post,guid);
+  assert.equal(parseWorkspaceHash("#messages?view=groups").view,"group");
+  assert.equal(parseWorkspaceHash("#messages?view=dms").view,"dm");
+  assert.equal(workspaceHash("messages",{view:"groups"}),"#messages?view=group");
+  assert.equal(workspaceHash("messages",{view:"dms"}),"#messages?view=dm");
+  assert.equal(parseWorkspaceHash("#messages?view=archived").view,"archived");
+});
+test("deep links accept only relevant, unambiguous safe identifiers",()=>{
+  assert.equal(parseWorkspaceHash("#crew-profile?person=evil").page,"friends");
+  assert.equal(parseWorkspaceHash("#crew-profile?person="+guid+"&person="+guid).page,"friends");
+  assert.equal(parseWorkspaceHash("#communities?community=evil&section=../admin").section,null);
+  assert.equal(parseWorkspaceHash("#ideas?post="+guid+"&post="+guid).post,null);
+  assert.equal(parseWorkspaceHash("#messages?conversation=x&conversation=y").conversation,null);
+  assert.equal(parseWorkspaceHash("#messages?view=group&view=dm").view,null);
+  assert.equal(workspaceHash("crew-profile",{person:"//evil.test/"}),"#friends");
+  assert.equal(workspaceHash("ideas",{post:guid,person:guid,access_token:"secret",call:"x"}),"#ideas?post="+guid);
+});

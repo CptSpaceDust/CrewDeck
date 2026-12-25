@@ -2056,7 +2056,8 @@ function DirectMessagesPage({
   const [query, setQuery] = useState("");
   const [archives, setArchives] = useState([]);
   const [recentConversationIds, setRecentConversationIds] = useState([]);
-  const [showArchived, setShowArchived] = useState(false);
+  const [showArchived, setShowArchived] = useState(route?.view==="archived");
+  useEffect(()=>{if(route?.view==="archived")setShowArchived(true);else if(route?.view==="dm")setShowArchived(false)},[route?.view]);
   const [, setReadRevision] = useState(0);
   const [replying, setReplying] = useState(null);
   const [deleting, setDeleting] = useState(null);
@@ -4962,11 +4963,11 @@ function GroupMessagesPage({
 
 export default function MessagesPage(props) {
   const [mode, setMode] = useState(
-    props.route?.group || props.route?.view === "groups" ? "group" : "dm",
+    props.route?.group || ["group","groups"].includes(props.route?.view) ? "group" : "dm",
   );
   useEffect(() => {
-    if (props.route?.group || props.route?.view === "groups") setMode("group");
-    else if (props.route?.conversation) setMode("dm");
+    if (props.route?.group || ["group","groups"].includes(props.route?.view)) setMode("group");
+    else if (props.route?.conversation || ["dm","dms","archived"].includes(props.route?.view)) setMode("dm");
   }, [props.route?.group, props.route?.conversation, props.route?.view]);
   return (
     <>

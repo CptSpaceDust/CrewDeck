@@ -465,7 +465,20 @@ export function IntroductionsPage({ user, profile }) {
   );
 }
 
-export function IdeasPage({ user, profile }) {
+// Deep links focus only a visible row returned through the existing board RLS.
+// Do not retrieve or unhide an inaccessible/blocked/archived post by URL.
+function useLinkedBoardPost(initialPost,rows,loading){
+  useEffect(()=>{
+    if(loading||!initialPost)return;
+    const target=(rows||[]).find(row=>row.id===initialPost||row.legacy_id===initialPost);
+    if(!target)return;
+    const node=Array.from(document.querySelectorAll("[data-board-post]")).find(card=>card.dataset.boardPost===target.id);
+    if(!node||node.classList.contains("blocked-community-content"))return;
+    node.scrollIntoView({block:"center"});node.focus({preventScroll:true});
+  },[initialPost,rows,loading]);
+}
+
+export function IdeasPage({ user, profile, initialPost }) {
   const blockedIds = useBlockedIds(user.id);
   const { data, loading, error, reload } = useLoader(getIdeas, []);
   const { data: remaining, reload: reloadLimit } = useLoader(
@@ -475,6 +488,7 @@ export function IdeasPage({ user, profile }) {
   const [open, setOpen] = useState(false);
   const [sort, setSort] = useState("latest");
   const [message, setMessage] = useState("");
+  useEffect(()=>{if(initialPost)setSort("latest")},[initialPost]);
   const items = useMemo(() => {
     let rows = [...(data || [])];
     if (sort === "working")
@@ -484,6 +498,7 @@ export function IdeasPage({ user, profile }) {
     if (sort === "votes") rows.sort((a, b) => b.votes.length - a.votes.length);
     return rows;
   }, [data, sort]);
+  useLinkedBoardPost(initialPost,items,loading);
   async function vote(item) {
     const blocked = await restrictionMessage(user.id, "idea_likes");
     if (blocked) return setMessage(blocked);
@@ -581,6 +596,8 @@ export function IdeasPage({ user, profile }) {
             return (
               <article
                 className={`panel idea-card idea-card-${statusClass}${blockedIds.has(item.user_id) ? " blocked-community-content" : ""}`}
+                data-board-post={item.id}
+                tabIndex={initialPost===item.id||initialPost===item.legacy_id?0:undefined}
                 key={item.id}
               >
                 <div className="idea-vote-rail">
@@ -756,11 +773,12 @@ function Comments({ item, user, profile, reload, setMessage, blockedIds }) {
     </section>
   );
 }
-export function CollabsPage({ user, profile }) {
+export function CollabsPage({ user, profile, initialPost }) {
   const blockedIds = useBlockedIds(user.id);
   const { data, loading, error, reload } = useLoader(getCollabs, []);
   const [modal, setModal] = useState(null);
   const [message, setMessage] = useState("");
+  useLinkedBoardPost(initialPost,data,loading);
   async function remove(item) {
     const approved = await confirmInApp(
       `“${item.title}” and its comments will be permanently removed.`,
@@ -814,6 +832,8 @@ export function CollabsPage({ user, profile }) {
           {data?.map((item) => (
             <article
               className={`panel collab-card${blockedIds.has(item.user_id) ? " blocked-community-content" : ""}`}
+              data-board-post={item.id}
+              tabIndex={initialPost===item.id||initialPost===item.legacy_id?0:undefined}
               key={item.id}
             >
               <div className="card-meta">

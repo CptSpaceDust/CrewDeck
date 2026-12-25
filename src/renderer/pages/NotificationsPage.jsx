@@ -5,6 +5,7 @@ import {
   Clock3,
   ExternalLink,
   Inbox,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -39,18 +40,21 @@ const sections = [
 export default function NotificationsPage({ user, onNavigate }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
   const [selected, setSelected] = useState(new Set());
 
   async function load() {
     try {
+      setRefreshing(true);
       setError("");
       setItems(await getCrewInbox(user.id, { includeSnoozed: true }));
     } catch (nextError) {
       setError(nextError.message);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }
 
@@ -141,8 +145,11 @@ export default function NotificationsPage({ user, onNavigate }) {
         title="Crew Inbox"
         description="Messages, calls, meetups, community activity, friends, and moderation in one place."
         action={
-          selected.size ? (
             <div className="inbox-bulk-actions">
+              <button type="button" className="button secondary" title="Refresh inbox" aria-label="Refresh inbox" disabled={loading || refreshing} aria-busy={refreshing} onClick={load}>
+                <RefreshCw aria-hidden="true" /> Refresh
+              </button>
+              {selected.size > 0 && <>
               <button
                 className="button secondary"
                 onClick={() => apply("read")}
@@ -164,8 +171,8 @@ export default function NotificationsPage({ user, onNavigate }) {
                 <Trash2 />
                 Dismiss
               </button>
+              </>}
             </div>
-          ) : null
         }
       />
       <section className="inbox-toolbar panel">

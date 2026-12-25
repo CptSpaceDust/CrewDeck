@@ -38,6 +38,8 @@ import {
   IntroductionsPage,
   ProfilePage,
   SupportPage,
+  IdeasPage,
+  CollabsPage,
 } from "./pages/CommunityPagesV2";
 import {
   BirthdaysPage,
@@ -92,6 +94,7 @@ function parseNavigation(value) {
   } catch {
     return { page: "introductions" };
   }
+  if(webWorkspace&&/^\/CrewDeck(?:\.html)?$/i.test(url.pathname))return parseWorkspaceHash(url.hash);
   const name = url.pathname
     .split("/")
     .pop()
@@ -103,8 +106,9 @@ function parseNavigation(value) {
     calls: "calls",
     voicecall: "calls",
     communityintroductions: "introductions",
-    ideas: "communities",
-    collab: "communities",
+    ideas: webWorkspace ? "ideas" : "communities",
+    collab: webWorkspace ? "collabs" : "communities",
+    crewprofile: webWorkspace ? "crew-profile" : "introductions",
     crew: "friends",
     memberbirthdays: "birthdays",
     communityguidelines: "guidelines",
@@ -123,8 +127,13 @@ function parseNavigation(value) {
     controlcenter: "control-center",
     "control-center": "control-center",
   };
+  const page = map[name] || "introductions";
+  const safeWebRoute = webWorkspace && ["crew-profile","communities","ideas","collabs"].includes(page)
+    ? parseWorkspaceHash(workspaceHash(page,{person:url.searchParams.get("id"),section:url.searchParams.get("section"),community:url.searchParams.get("community"),post:url.searchParams.get("post")}))
+    : null;
+  if(safeWebRoute)return safeWebRoute;
   return {
-    page: map[name] || "introductions",
+    page,
     conversation:
       url.searchParams.get("id") || url.searchParams.get("conversation"),
     group: url.searchParams.get("group"),
@@ -651,11 +660,11 @@ export default function App() {
       setIncomingCall(null);
     }
     setPage(next.page);
-    if (next.page === "messages") setMessageRoute(next);
+    if (webWorkspace || next.page === "messages") setMessageRoute(next);
     setMobileNavOpen(false);syncLocation(next.page,next);
   }
   function selectPage(nextPage) {
-    if (nextPage === "messages") setMessageRoute({ page: "messages" });
+    if (webWorkspace || nextPage === "messages") setMessageRoute({ page: nextPage });
     setPage(nextPage);setMobileNavOpen(false);syncLocation(nextPage,{});
   }
   async function closeIncomingCall(open = false) {
@@ -701,7 +710,10 @@ export default function App() {
   }
   function viewPerson(person) {
     setViewedPerson(person);
-    setPage("crew-profile");
+    if(webWorkspace){
+      const next=parseWorkspaceHash(workspaceHash("crew-profile",{person:person?.id}));
+      setMessageRoute(next);setPage(next.page);syncLocation(next.page,next);
+    }else setPage("crew-profile");
   }
   const content = useMemo(() => {
     if (!session?.user || !profile) return null;
@@ -715,9 +727,11 @@ export default function App() {
       case "control-center":
         return <ControlCenterPage {...props} />;
       case "communities":
-        return <CommunitiesHubPage {...props} />;
+        return <CommunitiesHubPage {...props} initialSection={webWorkspace?messageRoute?.section:null} initialCommunity={webWorkspace?messageRoute?.community:null} />;
       case "ideas":
+        return webWorkspace?<IdeasPage {...props} initialPost={messageRoute?.post}/>:<CommunitiesHubPage {...props}/>;
       case "collabs":
+        return webWorkspace?<CollabsPage {...props} initialPost={messageRoute?.post}/>:<CommunitiesHubPage {...props}/>;
       case "bug-reports":
         return <CommunitiesHubPage {...props} />;
       case "crew":
@@ -743,9 +757,9 @@ export default function App() {
       case "crew-profile":
         return (
           <CrewProfilePage
-            person={viewedPerson}
+            person={webWorkspace&&messageRoute?.person?{id:messageRoute.person}:viewedPerson}
             user={session.user}
-            onBack={() => setPage("friends")}
+            onBack={() => webWorkspace?selectPage("friends"):setPage("friends")}
             onNavigate={navigate}
           />
         );

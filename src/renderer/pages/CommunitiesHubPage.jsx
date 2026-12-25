@@ -63,11 +63,17 @@ function memberFor(community, userId) {
   );
 }
 
-export default function CommunitiesHubPage({ user, profile, onNavigate }) {
+export default function CommunitiesHubPage({ user, profile, onNavigate, initialSection, initialCommunity }) {
   const [communities, setCommunities] = useState([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(initialCommunity||"");
+  useEffect(()=>{
+    if(initialCommunity&&communities.some(item=>item.id===initialCommunity))setSelectedId(initialCommunity);
+  },[initialCommunity,communities]);
   const [workspace, setWorkspace] = useState(null);
-  const [activeTab, setActiveTab] = useState("channels");
+  const [activeTab, setActiveTab] = useState(()=>tabs.some(([name])=>name===initialSection)?initialSection:"channels");
+  useEffect(()=>{
+    if(tabs.some(([name])=>name===initialSection))setActiveTab(initialSection);
+  },[initialSection]);
   const [activeChannel, setActiveChannel] = useState(null);
   const [messages, setMessages] = useState([]);
   const [messageDraft, setMessageDraft] = useState("");
