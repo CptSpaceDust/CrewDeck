@@ -26,6 +26,7 @@ import {
 import { promptInApp, confirmInApp } from "../components/InAppDialog";
 import { Loading, Modal, PageHeader } from "../components/ui";
 import { supabase } from "../lib/supabase";
+import { HubWarningCard, PiShockWipButton, ProviderIcon, useControlHubStatus } from "../components/ControlHubStatus";
 
 const initialControl = () => ({
   shockIntensity: 0,
@@ -118,7 +119,7 @@ function ControlRail({ label, value, min = 0, max = 100, step = 1, suffix = "", 
   );
 }
 
-function GuestDeviceCard({ device, synced, onSync, onCommand }) {
+function GuestDeviceCard({ device, synced, onSync, onCommand, provider = device.provider }) {
   const [shockIntensity, setShockIntensity] = useState(
     Math.min(10, Number(device.max_intensity) || 100),
   );
@@ -159,21 +160,21 @@ function GuestDeviceCard({ device, synced, onSync, onCommand }) {
       <header>
         <div>
           <button className={`control-sync-toggle${synced ? " active" : ""}`} onClick={onSync} aria-pressed={synced}>{synced ? <Link2 /> : <Unlink2 />}{synced ? "Linked" : "Sync"}</button>
-          <h2>{device.shocker_name || "Control module"}</h2>
+          <h2><ProviderIcon provider={provider} />{device.shocker_name || "Control module"}</h2>
         </div>
         <b>
           {device.is_paused ? "Paused by owner" : `${device.max_intensity}% · ${device.max_duration}s max`}
         </b>
       </header>
       <div className="guest-control-pair">
-        {device.allow_shock === false ? <section className="guest-capability-disabled"><strong>Shock unavailable</strong><small>The owner did not include this control.</small></section> : <section><h3>Shock</h3><ControlRail vertical tone="danger" label="Intensity" value={shockIntensity} min={1} max={device.max_intensity} suffix="%" disabled={busy || device.is_paused} onChange={setShockIntensity} /><ControlRail vertical tone="danger" label="Duration" value={shockDuration} min={0.3} max={device.max_duration} step={0.1} suffix="s" disabled={busy || device.is_paused} onChange={setShockDuration} /></section>}
+        {provider === "pishock" ? <section className="guest-capability-disabled"><strong>Shock unavailable</strong><small>Work in progress</small></section> : device.allow_shock === false ? <section className="guest-capability-disabled"><strong>Shock unavailable</strong><small>The owner did not include this control.</small></section> : <section><h3>Shock</h3><ControlRail vertical tone="danger" label="Intensity" value={shockIntensity} min={1} max={device.max_intensity} suffix="%" disabled={busy || device.is_paused} onChange={setShockIntensity} /><ControlRail vertical tone="danger" label="Duration" value={shockDuration} min={0.3} max={device.max_duration} step={0.1} suffix="s" disabled={busy || device.is_paused} onChange={setShockDuration} /></section>}
         {device.allow_vibrate === false ? <section className="guest-capability-disabled"><strong>Vibrate unavailable</strong><small>The owner did not include this control.</small></section> : <section><h3>Vibrate</h3><ControlRail vertical label="Intensity" value={vibrateIntensity} min={1} max={device.max_intensity} suffix="%" disabled={busy || device.is_paused} onChange={setVibrateIntensity} /><ControlRail vertical label="Duration" value={vibrateDuration} min={0.3} max={device.max_duration} step={0.1} suffix="s" disabled={busy || device.is_paused} onChange={setVibrateDuration} /></section>}
       </div>
       <div className="control-action-row">
         {device.allow_vibrate !== false && <button className={feedback === "vibrate" ? "command-confirmed" : ""} disabled={busy || device.is_paused} onClick={() => run("vibrate")}>
           Vibrate
         </button>}
-        {device.allow_shock !== false && <button
+        {provider === "pishock" ? <PiShockWipButton /> : device.allow_shock !== false && <button
           className={`danger${feedback === "shock" ? " command-confirmed" : ""}`}
           disabled={busy || device.is_paused}
           onClick={() => run("shock")}
@@ -224,6 +225,21 @@ export default function ControlCenterPage({ user, profile }) {
   });
   const [providerStatus, setProviderStatus] = useState({ paired: null, connections: [], owners: [], trusted_people: [], crew_options: [] });
   const [activeOwner, setActiveOwner] = useState(null);
+  const hubStatus = useControlHubStatus(devices, activeOwner?.id, access === "allowed", supabase);
+  const guestHubStatus = useControlHubStatus(
+    guestDevices.map(device => ({ id: device.shocker_id, provider: device.provider })),
+    guestLinkId || "limited-guest", access === "guest" && !!guestSession, supabase, guestSession
+  );
+  // Hidden/unconfirmed shared devices cannot remain selected in the visible UI.
+  const guestOnlineSignature = JSON.stringify([...guestHubStatus.onlineIds].sort());
+  useEffect(() => {
+    const visible = new Set(JSON.parse(guestOnlineSignature));
+    setGuestSynced(current => {
+      const next = current.filter(id => visible.has(id));
+      return next.length === current.length ? current : next;
+    });
+  }, [guestOnlineSignature]);
+
   const [trustedSelection, setTrustedSelection] = useState("");
   const [commandFeedback, setCommandFeedback] = useState("");
   const [pairOpen, setPairOpen] = useState(false);
@@ -246,7 +262,7 @@ export default function ControlCenterPage({ user, profile }) {
 
   useEffect(() => {
     const message = String(notice || "").trim();
-    if (!message) return undefined;
+    if (!message || /^command sent(?: to .+)?[.!]?$/i.test(message)) return undefined;
     const now = Date.now();
     if (lastToast.current.message === message && now - lastToast.current.time < 3000)
       return undefined;
@@ -1175,9 +1191,11 @@ export default function ControlCenterPage({ user, profile }) {
           }
         />
         <div className="control-device-grid guest-control-grid">
-          {guestDevices.map((device) => (
+          {guestHubStatus.groups.filter(group => group.state !== "online").map(group => <HubWarningCard key={group.key} group={group} pendingIds={guestHubStatus.refreshingIds} onRefresh={guestHubStatus.refreshHub} />)}
+          {guestDevices.filter(device => guestHubStatus.onlineIds.has(device.shocker_id)).map((device) => (
             <GuestDeviceCard
               device={device}
+              provider={guestHubStatus.providerById.get(device.shocker_id) || device.provider}
               key={device.shocker_id}
               synced={guestSynced.includes(device.shocker_id)}
               onSync={() => setGuestSynced((current) => current.includes(device.shocker_id) ? current.filter((id) => id !== device.shocker_id) : [...current, device.shocker_id])}
@@ -1664,7 +1682,8 @@ export default function ControlCenterPage({ user, profile }) {
         </Modal>
       )}
       <div className="control-device-grid">
-        {devices.map((device) => {
+        {hubStatus.groups.filter(group => group.state !== "online").map(group => <HubWarningCard key={group.key} group={group} pendingIds={hubStatus.refreshingIds} onRefresh={hubStatus.refreshHub} />)}
+        {devices.filter((device) => hubStatus.onlineIds.has(device.id)).map((device) => {
           const control = controls[device.id] || initialControl();
           const deviceSafety = safety[device.id] || initialSafety();
           return (
@@ -1674,7 +1693,7 @@ export default function ControlCenterPage({ user, profile }) {
             >
               <header>
                 <div>
-                  <h2>{device.name || "Control module"}</h2>
+                  <h2><ProviderIcon provider={device.provider} />{device.name || "Control module"}</h2>
                   {device.paused && <span className="control-paused-badge">Paused for everyone</span>}
                 </div>
                 <button
@@ -1688,10 +1707,12 @@ export default function ControlCenterPage({ user, profile }) {
               </header>
               <div className="control-console">
                 <section className="control-console-lane shock-lane">
+                  {device.provider === "pishock" ? <><header><span><Zap /></span><div><small>Shock</small><strong>Unavailable</strong></div></header><PiShockWipButton /></> : <>
                   <header><span><Zap /></span><div><small>Shock</small><strong>{control.shockIntensity}%</strong></div></header>
                   <div className="control-vertical-rails"><ControlRail vertical label="Intensity" icon={Gauge} tone="danger" value={control.shockIntensity} min={0} max={deviceSafety.max_intensity} suffix="%" disabled={busy || device.paused} onChange={(value) => { updateControl(device.id, { shockIntensity: value }); sendLive(device.id, "shock", value); }} />
                   {!live && <ControlRail vertical label="Duration" icon={Clock3} tone="danger" value={control.shockDuration} min={1} max={Math.max(1, Math.floor(deviceSafety.max_duration))} suffix="s" disabled={busy || device.paused} onChange={(value) => updateControl(device.id, { shockDuration: value })} />}</div>
                   {!live && <button className={`control-console-operate shock${commandFeedback === `${device.id}:shock` ? " command-confirmed" : ""}`} disabled={device.paused || (busy && pendingWarning !== device.id)} onClick={() => runAction(device.id, "shock")}>{pendingWarning === device.id ? "Cancel shock" : "Shock"}</button>}
+                  </>}
                 </section>
                 <section className="control-console-core">
                   {activeOwner?.id === user.id && <button className={`control-console-stop${device.paused ? " paused" : ""}${commandFeedback === `${device.id}:pause` ? " command-confirmed" : ""}`} onClick={() => toggleDevicePause(device)} disabled={busy}><ShieldAlert /><strong>{device.paused ? "RESUME" : "PAUSE"}</strong><small>{device.paused ? "Allow commands" : "Block all access"}</small></button>}
@@ -1868,6 +1889,7 @@ export default function ControlCenterPage({ user, profile }) {
             <article key={log.id}>
               <strong>{log.shocker_name || "Control module"}</strong>
               <span>{log.action}</span>
+              <p>Sent by <strong>{log.username || "Unknown sender"}</strong></p>
               <p>
                 Intensity {log.intensity} · Duration {log.duration}s
               </p>

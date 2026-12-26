@@ -2,6 +2,12 @@
 
 Every published CrewDeck release is documented here and copied into its GitHub release notes.
 
+## [3.0.8] - 2026-12-26
+
+- Add standalone hub warning cards to the desktop Control Center for owners, trusted members and redeemed shared sessions.
+- Add a read-only PING refresh scoped to the selected hub, provider icons and the disabled PiShock W.I.P. indicator.
+- Show sender attribution in history and keep routine success notices quiet.
+
 ## [3.0.7] - 2026-12-26
 
 - Keep the current destination visible when reopening the navigation drawer. Selecting a new page now brings its heading into view.
