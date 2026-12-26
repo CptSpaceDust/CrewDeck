@@ -556,23 +556,31 @@ export default function AuthScreen({
               </span>
             </div>
           )}
-          <div className="auth-links auth-policy-link">
-            <span>
-              By using CrewDeck, you can review how your information is handled
-              in the{" "}
-              <button
-                type="button"
-                onClick={() =>
-                  (web ? (url) => window.open(url, "_blank", "noopener,noreferrer") : window.desktop.openExternal)(
-                    "https://cptspacedust.com/Privacy.html",
-                  )
-                }
-              >
-                Privacy Policy
-              </button>
-              .
-            </span>
-          </div>
+          {web ? (
+            <footer className="auth-web-footer">
+              <nav aria-label="Website">
+                <a href="/Home.html"><ArrowLeft aria-hidden="true" /> Website</a>
+                <a href="/CrewDeckDownload.html">Download CrewDeck</a>
+                <a href="/Privacy.html" target="_blank" rel="noopener noreferrer">
+                  Privacy Policy
+                </a>
+              </nav>
+            </footer>
+          ) : (
+            <div className="auth-links auth-policy-link">
+              <span>
+                By using CrewDeck, you can review how your information is handled
+                in the{" "}
+                <button
+                  type="button"
+                  onClick={() => window.desktop.openExternal("https://cptspacedust.com/Privacy.html")}
+                >
+                  Privacy Policy
+                </button>
+                .
+              </span>
+            </div>
+          )}
         </div>
       </section>
     </main>

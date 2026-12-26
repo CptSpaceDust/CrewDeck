@@ -15,6 +15,7 @@ html[data-crewdeck-surface="web"] .desktop-drag-region{display:none}
 html[data-crewdeck-surface="web"] .desktop-titlebar,html[data-crewdeck-surface="web"] .window-titlebar{display:none!important}
 html[data-crewdeck-surface="web"] .app-shell{--crewdeck-titlebar-height:0px;margin-top:0!important;padding-top:0;height:100dvh;min-height:100dvh}
 html[data-crewdeck-surface="web"] .topbar{-webkit-app-region:no-drag}
+html[data-crewdeck-surface="web"] .topbar-actions {margin-left:auto}
 html[data-crewdeck-surface="web"] .sidebar,html[data-crewdeck-surface="web"] .main-shell{min-height:0}
 html[data-crewdeck-surface="web"] .content-shell{overscroll-behavior:contain}
 @media(max-width:600px){.workspace-overview-card{min-height:76px;padding:12px}.workspace-retry-card{padding:20px}}
@@ -22,3 +23,47 @@ html[data-crewdeck-surface="web"] .content-shell{overscroll-behavior:contain}
 @media(max-width:600px){.workspace-active-call span{display:none}}
 
 html[data-crewdeck-surface="web"] .app-shell::before{display:none!important;content:none}
+
+/* Sign-in is outside the workspace sidebar. Keep website routes reachable here. */
+.auth-web-footer {
+  margin-top: 16px;
+  border-top: 1px solid rgba(139, 198, 255, .18);
+  padding-top: 6px;
+}
+.auth-web-footer nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+.auth-web-footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  font-size: .8125rem;
+  font-weight: 600;
+  color: #a0d6ff;
+  text-decoration: none;
+  border-radius: 5px;
+}
+.auth-web-footer a:is(:hover, :focus-visible) {
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.auth-web-footer svg { width: 16px; height: 16px; }
+html[data-crewdeck-surface="web"] .auth-card { min-width: 0; container-type: inline-size; }
+html[data-crewdeck-surface="web"] .captcha-wrap { grid-template-columns: minmax(0, 1fr); }
+@container (max-width: 345px) {
+  .auth-web-footer nav { justify-content: center; }
+  .auth-web-footer a:last-child { flex-basis: 100%; justify-content: center; }
+  .auth-card .captcha-wrap { padding-inline: 4px; }
+}
+@container (max-width: 325px) {
+  .auth-card .captcha-wrap iframe { zoom: .88; }
+}
+@container (max-width: 285px) {
+  .auth-card .captcha-wrap iframe { zoom: .75; }
+}

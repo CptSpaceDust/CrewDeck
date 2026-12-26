@@ -84,6 +84,9 @@
   .app-shell .primary-navigation-drawer .profile-chip > span {
     display: block;
   }
+  .app-shell .primary-navigation-drawer nav {
+    scroll-padding-block: 8px;
+  }
   .app-shell .primary-navigation-drawer .mobile-nav-close {
     margin-left: auto;
   }
@@ -115,6 +118,14 @@
     ) {
     grid-template-columns: minmax(0, 1fr);
   }
+  .app-shell .content-shell .communities-workspace {
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .app-shell .content-shell .communities-rail:not(:has(button)) {
+    display: none;
+  }
   .app-shell .content-shell .community-channel-list {
     max-height: 240px;
     overflow: auto;
@@ -126,6 +137,29 @@
   }
   .app-shell .content-shell :is(.page-header, .header-actions) {
     flex-wrap: wrap;
+  }
+}
+@media (max-width: 900px) and (max-height: 450px) {
+  .app-shell > .sidebar.primary-navigation-drawer {
+    padding-block: 8px;
+  }
+  .app-shell .primary-navigation-drawer .sidebar-brand {
+    padding-bottom: 8px;
+  }
+  .app-shell .primary-navigation-drawer .sidebar-footer {
+    display: flex;
+    align-items: center;
+    padding: 4px;
+  }
+  .app-shell .primary-navigation-drawer .profile-chip {
+    min-width: 0;
+    padding: 4px;
+    gap: 5px;
+  }
+  .app-shell .primary-navigation-drawer .footer-actions {
+    padding: 0;
+    gap: 2px;
+    border-top: 0;
   }
 }
 @media (max-width: 550px) {
@@ -150,12 +184,10 @@
     padding: 12px;
   }
   .app-shell .content-shell :is(.calendar-weekdays, .calendar-grid) {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 3px;
   }
   .app-shell .content-shell .calendar-day {
     padding: 4px;
-    min-width: 0;
   }
   .app-shell .content-shell .calendar-day span {
     font-size: 0.65rem;
@@ -189,16 +221,44 @@
     padding: 14px;
   }
   .app-shell .content-shell .calendar-card > header {
-    min-width: 0;
     gap: 8px;
     flex-wrap: wrap;
   }
-  .app-shell .content-shell :is(.calendar-weekdays, .calendar-grid) {
-    min-width: 0;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
 }
 @media (max-width: 550px) {
+  .app-shell .content-shell .profile-form {
+    padding: 16px;
+  }
+  .app-shell .profile-form .field {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell .content-shell .message-mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .app-shell .content-shell .message-mode-tabs button {
+    min-height: 44px;
+    padding-inline: 4px;
+    font-size: .8125rem;
+    overflow-wrap: anywhere;
+  }
+  .app-shell .content-shell .control-console-core {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .app-shell .control-console-core :is(.control-console-stop, .control-warning-delay, button:only-child) {
+    grid-column: 1 / -1;
+  }
+  .app-shell .content-shell .meetup-segmented-control {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .app-shell .content-shell .meetup-segmented-control button {
+    padding-inline: 5px;
+    min-height: 44px;
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+  }
   .app-shell .content-shell .calendar-weekdays span {
     padding: 4px 0;
     font-size: 9px;

@@ -665,7 +665,10 @@ export default function App() {
   }
   function selectPage(nextPage) {
     if (webWorkspace || nextPage === "messages") setMessageRoute({ page: nextPage });
-    setPage(nextPage);setMobileNavOpen(false);syncLocation(nextPage,{});
+    setPage(nextPage);
+    setMobileNavOpen(false);
+    syncLocation(nextPage, {});
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }
   async function closeIncomingCall(open = false) {
     const item = incomingCallRef.current;

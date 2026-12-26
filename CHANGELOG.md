@@ -2,6 +2,12 @@
 
 Every published CrewDeck release is documented here and copied into its GitHub release notes.
 
+## [3.0.7] - 2026-12-26
+
+- Keep the current destination visible when reopening the navigation drawer. Selecting a new page now brings its heading into view.
+- Keep profile, settings and sign-out controls within reach on short screens and show unread messages in the sidebar.
+- Fit all seven calendar columns and both month buttons beside the full sidebar. Improve message tabs, profile fields and community layouts on narrow screens.
+
 ## [3.0.6] - 2026-12-23
 
 - Add Software Library for WristWatch VR and SpaceScout with purchase verification, signed installers and updates, and links to the owner-only download and receipt-claim page.

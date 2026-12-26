@@ -3706,7 +3706,7 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-width: 630px;
+  min-width: 0;
   margin-bottom: 18px;
 }
 .calendar-card > header h2 {
@@ -3715,9 +3715,9 @@ select {
 .calendar-weekdays,
 .calendar-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(78px, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 7px;
-  min-width: 630px;
+  min-width: 0;
 }
 .calendar-weekdays span {
   padding: 8px;
@@ -3728,6 +3728,7 @@ select {
   text-transform: uppercase;
 }
 .calendar-day {
+  min-width: 0;
   min-height: 78px;
   padding: 9px;
   border: 1px solid var(--line);
@@ -13759,6 +13760,7 @@ html[data-color-indicators="labeled"] .presence-chip::before {
 }
 .profile-page-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 .profile-page-stack > .page {
@@ -14175,10 +14177,12 @@ input[type="checkbox"]:focus-visible {
 .profile-privacy-preview > header > label {
   display: grid;
   gap: .35rem;
-  min-width: 10rem;
+  min-width: min(100%, 11.5rem);
 }
 
 .profile-privacy-preview > header select {
+  min-width: 0;
+  width: 100%;
   min-height: 2.65rem;
   padding: .58rem 2.35rem .58rem .75rem;
   border: 1px solid rgba(105,190,255,.34);
@@ -14189,7 +14193,7 @@ input[type="checkbox"]:focus-visible {
 
 .profile-privacy-preview-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: .75rem;
 }
 

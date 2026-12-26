@@ -88,6 +88,7 @@ export default function Sidebar({
   profile,
   onLogout,
   unread,
+  messageUnread = 0,
   web,
   mobileNavOpen = false,
   setMobileNavOpen = () => {},
@@ -112,6 +113,8 @@ export default function Sidebar({
   useEffect(() => {
     if (!open) return;
     closeButton.current?.focus();
+    panel.current?.querySelector('nav [aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest", behavior: "instant" });
     const main = document.querySelector(".main-shell");
     const previousInert = main?.inert;
     if (main) main.inert = true;
@@ -210,6 +213,9 @@ export default function Sidebar({
                 >
                   <Icon />
                   <span>{label}</span>
+                  {id === "messages" && messageUnread > 0 && (
+                    <b>{messageUnread > 99 ? "99+" : messageUnread}</b>
+                  )}
                   {id === "notifications" && unread > 0 && (
                     <b>{unread > 99 ? "99+" : unread}</b>
                   )}
@@ -264,6 +270,7 @@ export default function Sidebar({
             )}
             <button
               type="button"
+              aria-current={page === "settings" ? "page" : undefined}
               onClick={() => navigate("settings")}
               title="App settings"
               aria-label="App settings"
