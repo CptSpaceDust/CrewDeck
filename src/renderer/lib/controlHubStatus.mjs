@@ -46,3 +46,14 @@ export function onlineDeviceIds(groups) {
 export function providerLabel(provider) {
   return provider === "pishock" ? "PiShock" : provider === "openshock" ? "OpenShock" : "Device";
 }
+
+
+export function hubWarningCopy(isOwner, checking = false) {
+  return isOwner ? {
+    warning:"Before operating, please make sure your hub is plugged in and online",
+    button:checking ? "PINGING…" : "PING",
+  } : {
+    warning:"Have the owner of this hub turn it on before operating!",
+    button:checking ? "REFRESHING…" : "REFRESH",
+  };
+}

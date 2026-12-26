@@ -31,10 +31,21 @@ test("hub view has only the status endpoint and scoped refresh button; no contro
   assert.equal((source.match(/functions\.invoke\(/g)||[]).length,1);
   assert.match(source,/body: guestSession \? \{ session_token: guestSession, device_ids: requested \} : \{ device_ids: requested \}/);
   assert.match(source,/refresh\(group\.rows\.map\(row => row\.device_id\)\)/);
-  assert.match(source,/Before operating, please make sure your hub is plugged in and online/);
+  assert.match(source,/hubWarningCopy\(isOwner, checking\)/);
   assert.doesNotMatch(source,/Connection not confirmed/i);
   const page=fs.readFileSync(path.join(__dirname,"../src/renderer/pages/ControlCenterPage.jsx"),"utf8");
   assert.match(page,/devices\.filter\(\(device\) => hubStatus\.onlineIds\.has\(device\.id\)\)/);
   assert.match(page,/Sent by/);
   assert.match(page,/guestDevices\.filter\(device => guestHubStatus\.onlineIds\.has\(device\.shocker_id\)\)/);
+});
+
+
+test("owner warning and PING differ from shared viewer warning and REFRESH", async () => {
+  const {hubWarningCopy}=await load();
+  assert.deepEqual(hubWarningCopy(true),{warning:"Before operating, please make sure your hub is plugged in and online",button:"PING"});
+  assert.deepEqual(hubWarningCopy(false),{warning:"Have the owner of this hub turn it on before operating!",button:"REFRESH"});
+  assert.equal(hubWarningCopy(false,true).button,"REFRESHING…");
+  const page=fs.readFileSync(path.join(__dirname,"../src/renderer/pages/ControlCenterPage.jsx"),"utf8");
+  assert.match(page,/onRefresh=\{guestHubStatus\.refreshHub\} isOwner=\{false\}/);
+  assert.match(page,/onRefresh=\{hubStatus\.refreshHub\} isOwner=\{activeOwner\?\.own === true\}/);
 });

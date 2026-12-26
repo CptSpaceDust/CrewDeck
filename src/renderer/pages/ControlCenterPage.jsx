@@ -1191,7 +1191,7 @@ export default function ControlCenterPage({ user, profile }) {
           }
         />
         <div className="control-device-grid guest-control-grid">
-          {guestHubStatus.groups.filter(group => group.state !== "online").map(group => <HubWarningCard key={group.key} group={group} pendingIds={guestHubStatus.refreshingIds} onRefresh={guestHubStatus.refreshHub} />)}
+          {guestHubStatus.groups.filter(group => group.state !== "online").map(group => <HubWarningCard key={group.key} group={group} pendingIds={guestHubStatus.refreshingIds} onRefresh={guestHubStatus.refreshHub} isOwner={false} />)}
           {guestDevices.filter(device => guestHubStatus.onlineIds.has(device.shocker_id)).map((device) => (
             <GuestDeviceCard
               device={device}
@@ -1682,7 +1682,7 @@ export default function ControlCenterPage({ user, profile }) {
         </Modal>
       )}
       <div className="control-device-grid">
-        {hubStatus.groups.filter(group => group.state !== "online").map(group => <HubWarningCard key={group.key} group={group} pendingIds={hubStatus.refreshingIds} onRefresh={hubStatus.refreshHub} />)}
+        {hubStatus.groups.filter(group => group.state !== "online").map(group => <HubWarningCard key={group.key} group={group} pendingIds={hubStatus.refreshingIds} onRefresh={hubStatus.refreshHub} isOwner={activeOwner?.own === true} />)}
         {devices.filter((device) => hubStatus.onlineIds.has(device.id)).map((device) => {
           const control = controls[device.id] || initialControl();
           const deviceSafety = safety[device.id] || initialSafety();

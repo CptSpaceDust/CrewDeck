@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { groupHubStatus, inventoryForHubStatus, mergeHubSnapshot, onlineDeviceIds, providerLabel } from "../lib/controlHubStatus.mjs";
+import { groupHubStatus, inventoryForHubStatus, mergeHubSnapshot, onlineDeviceIds, providerLabel, hubWarningCopy } from "../lib/controlHubStatus.mjs";
 import openShockIcon from "../assets/provider-openshock.png";
 import piShockIcon from "../assets/provider-pishock.png";
 import "./control-hub-status.css";
@@ -110,15 +110,16 @@ export function HubIllustration() {
   </svg>;
 }
 
-export function HubWarningCard({ group, pendingIds, onRefresh }) {
+export function HubWarningCard({ group, pendingIds, onRefresh, isOwner = false }) {
   const checking = group.rows.some(row => pendingIds.includes(row.device_id));
+  const copy = hubWarningCopy(isOwner, checking);
   return <article className="panel control-hub-warning" aria-label={providerLabel(group.provider) + " hub"}>
     {group.state === "offline" && !checking && <span className="control-hub-offline-badge">Hub offline</span>}
     <HubIllustration />
     <h3><ProviderIcon provider={group.provider}/> {providerLabel(group.provider)} hub</h3>
-    <p>Before operating, please make sure your hub is plugged in and online</p>
+    <p>{copy.warning}</p>
     <button type="button" className="button secondary control-hub-ping" disabled={pendingIds.length > 0} onClick={() => onRefresh(group)} aria-busy={checking}>
-      <RefreshCw size={15} className={checking ? "control-hub-pinging" : ""}/> {checking ? "PINGING..." : "PING"}
+      <RefreshCw size={15} className={checking ? "control-hub-pinging" : ""}/> {copy.button}
     </button>
   </article>;
 }

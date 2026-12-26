@@ -2,6 +2,10 @@
 
 Every published CrewDeck release is documented here and copied into its GitHub release notes.
 
+## [3.0.9] - 2026-12-26
+
+- Give shared hub viewers the owner-specific warning and REFRESH label while preserving the owner PING view.
+
 ## [3.0.8] - 2026-12-26
 
 - Add standalone hub warning cards to the desktop Control Center for owners, trusted members and redeemed shared sessions.
